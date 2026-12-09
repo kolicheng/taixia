@@ -11,7 +11,8 @@ from esphome.const import (
     CONF_TYPE,
     CONF_TEMPERATURE,
     CONF_PM_2_5,
-    DEVICE_CLASS_DURATION,
+        DEVICE_CLASS_CURRENT,
+DEVICE_CLASS_DURATION,
     DEVICE_CLASS_EMPTY,
     DEVICE_CLASS_ENERGY,
     DEVICE_CLASS_HUMIDITY,
@@ -134,7 +135,7 @@ CONFIG_SCHEMA = cv.typed_schema(
                     unit_of_measurement=UNIT_AMPERE,
                     icon=ICON_CURRENT_AC,
                     accuracy_decimals=2,
-                    device_class=DEVICE_CLASS_POWER,
+                    device_class=DEVICE_CLASS_CURRENT,
                     state_class=STATE_CLASS_MEASUREMENT,
                 ),
                 cv.Optional(CONF_OPERATING_VOLTAGE): sensor.sensor_schema(
