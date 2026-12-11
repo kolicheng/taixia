@@ -78,9 +78,8 @@ using namespace esphome::climate;
     uint8_t command[6] = {0x06, SA_ID_CLIMATE, 0x00, 0x00, 0x00, 0x00};
     uint8_t buffer[6];
     uint8_t swing_horizontal = 0x00;
-    uint8_t swing_horizontal_level = -1;
+    uint8_t swing_horizontal_level = 0x03;
     uint8_t swing_vertical = 0x00;
-    uint8_t swing_vertical_level = -1;
 
     if (this->sa_id_ == 14)
       command[1] = SA_ID_ERV;
@@ -481,9 +480,9 @@ using namespace esphome::climate;
     auto mode = CLIMATE_MODE_AUTO;
     uint16_t value;
     uint8_t swing_vertical = 0;
-    uint8_t swing_vertical_level = -1;
+    optional<uint8_t> swing_vertical_level;
     uint8_t swing_horizontal = 0;
-    uint8_t swing_horizontal_level = -1;
+    optional<uint8_t> swing_horizontal_level;
     /* 0: swing
      * 1: ----\\ stationary right
      * 2: ---\-- stationary center-right
@@ -586,7 +585,7 @@ using namespace esphome::climate;
               "SERVICE_ID_CLIMATE_SWING_VERTICAL(%2.2x): %2.2d",
               SERVICE_ID_CLIMATE_SWING_VERTICAL,
               value);
-          if (swing_vertical_level != -1) {
+          if (!swing_vertical_level.has_value()) {
             if (value >= 1)
               swing_vertical = 1;
           } else {
@@ -594,7 +593,7 @@ using namespace esphome::climate;
               TAG,
               "SERVICE_ID_CLIMATE_SWING_VERTICAL ignored as **_LEVEL(%2.2x) already received (%2.2d)",
               SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL,
-              swing_vertical_level);
+              *swing_vertical_level);
           }
           break;
         case SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL:
@@ -605,7 +604,7 @@ using namespace esphome::climate;
             SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL,
             value);
           swing_vertical_level = (uint8_t)(value & 0xFF);
-          if (swing_vertical_level == 0) {
+          if (*swing_vertical_level == 0) {
             swing_vertical = 1;
           } else {
             swing_vertical = 0;
@@ -618,7 +617,7 @@ using namespace esphome::climate;
             "SERVICE_ID_CLIMATE_SWING_HORIZONTAL(%2.2x): %2.2d",
             SERVICE_ID_CLIMATE_SWING_HORIZONTAL,
             value);
-          if (swing_horizontal_level != -1) {
+          if (!swing_horizontal_level.has_value()) {
             if (value >= 1)
               swing_horizontal = 1;
           } else {
@@ -626,7 +625,7 @@ using namespace esphome::climate;
               TAG,
               "SERVICE_ID_CLIMATE_SWING_HORIZONTAL ignored as **_LEVEL(%2.2x) already received (%2.2d)",
               SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL,
-              swing_horizontal_level);
+              *swing_horizontal_level);
           }
           break;
         case SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL:
@@ -637,7 +636,7 @@ using namespace esphome::climate;
             SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL,
             value);
           swing_horizontal_level = (uint8_t)(value & 0xFF);
-          if (swing_horizontal_level == 0) {
+          if (*swing_horizontal_level == 0) {
             swing_horizontal = 1;
           } else {
             swing_horizontal = 0;

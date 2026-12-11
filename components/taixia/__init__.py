@@ -45,6 +45,13 @@ CONFIG_SCHEMA = uart.UART_DEVICE_SCHEMA.extend(
     }
 )
 
+FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
+    "taixia",
+    baud_rate=9600,
+    require_tx=True,
+    require_rx=True,
+)
+
 
 async def to_code(config):
     cg.add_global(taixia_ns.using)

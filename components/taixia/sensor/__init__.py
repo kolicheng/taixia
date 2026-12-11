@@ -19,6 +19,7 @@ from esphome.const import (
     DEVICE_CLASS_TEMPERATURE,
     DEVICE_CLASS_POWER,
     DEVICE_CLASS_PM25,
+    DEVICE_CLASS_VOLTAGE,
     ENTITY_CATEGORY_DIAGNOSTIC,
     ICON_CHIP,
     ICON_CURRENT_AC,
@@ -142,7 +143,7 @@ CONFIG_SCHEMA = cv.typed_schema(
                     unit_of_measurement=UNIT_VOLT,
                     icon=ICON_FLASH,
                     accuracy_decimals=2,
-                    device_class=DEVICE_CLASS_POWER,
+                    device_class=DEVICE_CLASS_VOLTAGE,
                     state_class=STATE_CLASS_MEASUREMENT,
                 ),
                 cv.Optional(CONF_OPERATING_WATT): sensor.sensor_schema(

@@ -35,6 +35,7 @@ static const char *const TAG = "taixia.binary_sensor";
             break;
 
           }
+          break;
         case SA_ID_DEHUMIDIFIER:
           switch (response[i]) {
             case SERVICE_ID_DEHUMIDTFIER_WATER_TANK_FULL:

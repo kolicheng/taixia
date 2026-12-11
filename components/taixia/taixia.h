@@ -248,7 +248,10 @@ class TaiXia : public uart::UARTDevice, public Component {
   float get_version() { return this->version_; }
   bool read_sa_status();
 
-  void power_switch(bool state) { this->power_switch_->publish_state(state); }
+  void power_switch(bool state) {
+    if (this->power_switch_ != nullptr)
+      this->power_switch_->publish_state(state);
+  }
 
   // TaiXIA
   TAIXIA_BINARY_SENSOR(power_binary_sensor)
@@ -336,10 +339,10 @@ class TaiXia : public uart::UARTDevice, public Component {
   // that have arrived but do not yet form a complete frame.
   std::vector<uint8_t> rx_;
   uint32_t rx_last_byte_ms_{0};
-  uint8_t protocol_;
-  uint8_t sa_id_;
+  uint8_t protocol_{0};
+  uint8_t sa_id_{0};
   float version_{4.0};
-  uint8_t len_;
+  uint8_t len_{0};
   uint16_t max_length_{0};
   uint32_t response_time_{1};
   bool optimistic_{false};

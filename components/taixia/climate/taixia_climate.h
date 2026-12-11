@@ -56,11 +56,11 @@ class TaiXiaClimate : public climate::Climate, public TaiXiaListener, public Pol
   bool supports_dry_{false};
   bool supports_fan_only_{false};
   bool supported_humidity_{false};
-  uint8_t preset_modes_;
-  uint16_t fan_modes_;
-  uint8_t swing_modes_;
-  float max_temp_{19.0};
-  float min_temp_{43.0};
+  uint8_t preset_modes_{0};
+  uint16_t fan_modes_{0};
+  uint8_t swing_modes_{0};
+  float max_temp_{43.0};
+  float min_temp_{19.0};
   float temp_step_{1.0};
   esphome::climate::ClimateTraits traits_;
 

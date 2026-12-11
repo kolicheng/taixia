@@ -22,7 +22,6 @@ static const uint32_t RX_STALE_MS = 250;
   void TaiXia::dump_config() {
     ESP_LOGCONFIG(TAG, "TaiXIA:");
     ESP_LOGCONFIG(TAG, "    SA_ID: %x", this->sa_id_);
-    check_uart_settings(9600);
   }
 
   // ---=== Calc XOR ===---
@@ -70,13 +69,13 @@ static const uint32_t RX_STALE_MS = 250;
   }
 
   void TaiXia::get_info_() {
-    uint8_t i;
+    size_t i;
     this->buffer_.clear();
 
     this->send(6, 0, 0x00, SERVICE_ID_READ_VERSION, 0xFFFF);
     this->readline(false);
 
-    if ((this->buffer_[0] >= 0x0) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_VERSION)) {
+    if ((this->buffer_.size() >= MIN_FRAME_LENGTH) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_VERSION)) {
       if (this->version_textsensor_ != nullptr) {
         std::string version;
         version = format_hex_pretty(this->buffer_[3]) + "." + format_hex_pretty(this->buffer_[4]);
@@ -91,7 +90,7 @@ static const uint32_t RX_STALE_MS = 250;
     }
     this->readline(false);
 
-    if ((this->buffer_[0] >= 0x0) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_SA_ID)) {
+    if ((this->buffer_.size() >= MIN_FRAME_LENGTH) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_SA_ID)) {
       if (this->sa_id_textsensor_ != nullptr) {
         std::string sa_id;
         sa_id = format_hex_pretty(this->buffer_[3]) + format_hex_pretty(this->buffer_[4]);
@@ -109,9 +108,11 @@ static const uint32_t RX_STALE_MS = 250;
     }
     this->readline(false);
 
-    if ((this->buffer_[0] >= 0x0) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_BRAND)) {
+    if ((this->buffer_.size() >= MIN_FRAME_LENGTH) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_BRAND)) {
       std::string brand;
-      for (i = 3; i < this->buffer_[0]; i++) {
+      const size_t frame_len = this->buffer_[0];
+      const size_t limit = frame_len < this->buffer_.size() ? frame_len : this->buffer_.size();
+      for (i = 3; i < limit; i++) {
         if (this->buffer_[i] != 0x0) {
           brand = brand + str_sprintf("%c", this->buffer_[i]);
         } else {
@@ -130,9 +131,11 @@ static const uint32_t RX_STALE_MS = 250;
     }
     this->readline(false);
 
-    if ((this->buffer_[0] >= 0x0) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_MODEL)) {
+    if ((this->buffer_.size() >= MIN_FRAME_LENGTH) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_MODEL)) {
       std::string model;
-      for (i = 3; i < this->buffer_[0]; i++) {
+      const size_t frame_len = this->buffer_[0];
+      const size_t limit = frame_len < this->buffer_.size() ? frame_len : this->buffer_.size();
+      for (i = 3; i < limit; i++) {
         if (this->buffer_[i] != 0x0) {
           model = model + str_sprintf("%c", this->buffer_[i]);
         } else {
@@ -151,38 +154,32 @@ static const uint32_t RX_STALE_MS = 250;
     }
     this->readline(false);
 
-    uint8_t len = this->buffer_[0];
-    uint8_t crc = 0;
-    if (len >= 6) {
-      uint8_t data = 0;
-      for (i = 0; i < len - 1; i++) {
-        data = this->buffer_[i];
-        crc ^= data++;
-      }
-    }
+    if (this->buffer_.size() >= MIN_FRAME_LENGTH) {
+      const size_t len = this->buffer_[0];
+      if (len >= MIN_FRAME_LENGTH && len <= this->buffer_.size()) {
+        uint8_t crc = this->checksum(this->buffer_.data(), len - 1);
 
-    // compatible with Panasonic which do not include service id of read services in response
-    if ((this->buffer_[0] >= 0x0)
-//        && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_READ_SERVICES)
-        && crc == this->buffer_[len - 1]
-      ) {
-      std::string services;
-      uint8_t start = 1;
-      if (this->buffer_[2] == SERVICE_ID_READ_SERVICES)
-        start = 3;
+        // compatible with Panasonic which do not include service id of read services in response
+        if (crc == this->buffer_[len - 1]) {
+          std::string services;
+          size_t start = 1;
+          if (this->buffer_[2] == SERVICE_ID_READ_SERVICES)
+            start = 3;
 
-      for (i = start; i < this->buffer_[0]; i++) {
-        services = services + format_hex_pretty(this->buffer_[i]) + " ";
-      }
-      if (this->services_textsensor_ != nullptr) {
-        this->services_textsensor_->publish_state(services);
+          for (i = start; i < len; i++) {
+            services = services + format_hex_pretty(this->buffer_[i]) + " ";
+          }
+          if (this->services_textsensor_ != nullptr) {
+            this->services_textsensor_->publish_state(services);
+          }
+        }
       }
     }
     this->buffer_.clear();
   }
 
   void TaiXia::setup() {
-    uint8_t i, j, k;
+    size_t i, j, k;
 
     if (this->version_ < 3.0)
       return;
@@ -191,10 +188,12 @@ static const uint32_t RX_STALE_MS = 250;
     this->readline(false);
 
 //    uint8_t crc = this->checksum(this->buffer_, this->buffer_[0] - 1);
-    if ((this->buffer_[0] >= 0x0) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_REGISTER)) {
+    if ((this->buffer_.size() >= 8) && (this->buffer_[1] == 0x0) && (this->buffer_[2] == SERVICE_ID_REGISTER)) {
+      const size_t frame_len = this->buffer_[0];
+      const size_t limit = frame_len < this->buffer_.size() ? frame_len : this->buffer_.size();
 
       std::string brand;
-      for (i = 8; i < this->buffer_[0]; i++) {
+      for (i = 8; i < limit; i++) {
         if (this->buffer_[i] != 0x0) {
           brand = brand + str_sprintf("%c", this->buffer_[i]);
         } else {
@@ -203,7 +202,7 @@ static const uint32_t RX_STALE_MS = 250;
       }
 
       std::string model;
-      for (j = i + 1; j < this->buffer_[0]; j++) {
+      for (j = i + 1; j < limit; j++) {
         if (this->buffer_[j] != 0x0) {
           model = model + str_sprintf("%c", this->buffer_[j]);
         } else {
@@ -212,7 +211,7 @@ static const uint32_t RX_STALE_MS = 250;
       }
 
       std::string services;
-      for (k = j + 1; k < this->buffer_[0]; k++) {
+      for (k = j + 1; k < limit; k++) {
         services = services + format_hex_pretty(this->buffer_[k]) + " ";
       }
 
@@ -409,9 +408,14 @@ static const uint32_t RX_STALE_MS = 250;
   void TaiXia::readline(bool handle_response) {
       uint8_t c, len;
       uint8_t response[255];
-      read_byte(&c);
+      if (!read_byte(&c)) {
+        return;
+      }
 
       this->len_ = c;
+      if (this->len_ < MIN_FRAME_LENGTH) {
+        return;
+      }
       this->buffer_.push_back(c);
 
       len = this->len_ - 1;
@@ -419,7 +423,10 @@ static const uint32_t RX_STALE_MS = 250;
           len = this->max_length_;
 
       // wait for data
-      read_array(response, len);
+      if (!read_array(response, len)) {
+        this->buffer_.clear();
+        return;
+      }
 
       for (uint8_t i = 0; i < len; i++) {
         this->buffer_.push_back(response[i]);
