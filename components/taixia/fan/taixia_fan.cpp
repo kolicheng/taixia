@@ -151,9 +151,15 @@ static const char *const TAG = "taixia.fan";
   void TaiXiaFan::handle_response(std::vector<uint8_t> &response) {
     uint8_t i;
 
-    ESP_LOGV(TAG, " handle_response %x %x %x %x %x %x %x %x %x", \
-      response[0], response[1], response[2], response[3], \
-      response[4], response[5], response[6], response[7], response[8]);
+    if (response.size() < 7 || response[0] > response.size() ||
+        response[1] != SA_ID_ALL || response[2] != SERVICE_ID_READ_STATUS) {
+      return;
+    }
+
+    ESP_LOGV(TAG, " handle_response len=%u %x %x %x %x %x %x",
+      (unsigned) response.size(),
+      response[0], response[1], response[2], response[3],
+      response[4], response[5]);
 
     if (response[1] == 0x00 && response[2] == SERVICE_ID_READ_STATUS) {
         for (i = 3; i < response[0] - 3; i+=3) {

@@ -1,4 +1,5 @@
 #include "esphome/core/alloc_helpers.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "taixia.h"
@@ -18,6 +19,10 @@ static const size_t RX_BUFFER_MAX = 512;
 // If a frame stays incomplete for this long, treat it as truncated and
 // resynchronise rather than waiting for bytes that will never arrive.
 static const uint32_t RX_STALE_MS = 250;
+// Default timeout (ms) waiting for an appliance ACK to a single command.
+static const uint32_t CMD_RESPONSE_TIMEOUT_MS = 350;
+// Short inter-frame gap (ms) after a command ACK before sending the next command.
+static const uint32_t CMD_INTER_FRAME_MS = 20;
 
   void TaiXia::dump_config() {
     ESP_LOGCONFIG(TAG, "TaiXIA:");
@@ -34,38 +39,55 @@ static const uint32_t RX_STALE_MS = 250;
   }
 
   bool TaiXia::write_command_(const uint8_t *command, uint8_t *response, uint8_t len, uint8_t rlen, uint32_t timeout) {
-    ESP_LOGV(TAG, "command %x %x %x %x %x %x, wait %d us", command[0], command[1], command[2], command[3], command[4], command[5], this->response_time_);
+    ESP_LOGV(TAG, "command %x %x %x %x %x %x, wait %u us", command[0], command[1], command[2], command[3], command[4], command[5], (unsigned) this->response_time_);
 
     if (response == nullptr)
       return true;
+    if (rlen < 2)
+      return false;
+
+    // Preserve any already-buffered RX bytes for loop() instead of mixing them
+    // with the ACK for the command we are about to send.
+    while (this->available() && (this->rx_.size() < RX_BUFFER_MAX)) {
+      uint8_t c;
+      if (!this->read_byte(&c)) {
+        break;
+      }
+      this->rx_.push_back(c);
+      this->rx_last_byte_ms_ = millis();
+    }
 
     this->flush();
-
     this->write_array(command, len);
+    this->flush();
 
     if (this->response_time_ != 0) {
       delayMicroseconds(this->response_time_);
-      while (!available() && timeout > 0) {
-        timeout--;
-        if (timeout == 0) {
-            ESP_LOGE(TAG, "command timeout!");
-            return false;
-        }
-      }
     }
-    this->flush();
+
+    const uint32_t start_ms = millis();
+    while (static_cast<int>(this->available()) < static_cast<int>(rlen)) {
+      if (millis() - start_ms >= timeout) {
+        ESP_LOGE(TAG, "command timeout!");
+        return false;
+      }
+      delay(1);
+    }
 
     // wait for data
     bool ret = this->read_array(response, rlen);
-    this->flush();
+    if (!ret)
+      return false;
     uint8_t crc = this->checksum(response, rlen - 1);
     if (crc != response[rlen - 1])
-        return false;
-    return ret;
+      return false;
+
+    delay(CMD_INTER_FRAME_MS);
+    return true;
   }
 
   bool TaiXia::write_command_(const uint8_t *command, uint8_t *response, uint8_t len, uint8_t rlen) {
-    return this->write_command_(command, response, len, rlen, 6000);
+    return this->write_command_(command, response, len, rlen, CMD_RESPONSE_TIMEOUT_MS);
   }
 
   void TaiXia::get_info_() {
@@ -290,7 +312,7 @@ static const uint32_t RX_STALE_MS = 250;
     uint8_t cmd[6] = {0x06, 0x00, 0x00, 0xFF, 0xFF, 0x00};
     uint8_t ret = 0;
     uint8_t i = 3;
-    uint32_t timeout = 60000;
+    uint32_t timeout = 600;
 
     memset(response, 0x00, 6);
     memset(buffer, 0x00, RESPONSE_LENGTH);
@@ -303,7 +325,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_MODE;
     cmd[5] = this->checksum(cmd, 5);
@@ -312,7 +333,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_FAN_SPEED;
     cmd[5] = this->checksum(cmd, 5);
@@ -322,7 +342,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_TARGET_TEMPERATURE;
     cmd[5] = this->checksum(cmd, 5);
@@ -331,7 +350,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_TEMPERATURE_INDOOR;
     cmd[5] = this->checksum(cmd, 5);
@@ -340,7 +358,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_OFF_TIME;
     cmd[5] = this->checksum(cmd, 5);
@@ -349,7 +366,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_ON_TIMER;
     cmd[5] = this->checksum(cmd, 5);
@@ -359,7 +375,6 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    timeout = 60000;
     cmd[1] = this->sa_id_;
     cmd[2] = SERVICE_ID_CLIMATE_SWING_HORIZONTAL;
     cmd[5] = this->checksum(cmd, 5);
@@ -369,11 +384,13 @@ static const uint32_t RX_STALE_MS = 250;
     buffer[i++] = response[3];
     buffer[i++] = response[4];
 
-    buffer[i] = this->checksum(cmd, i);
+    buffer[0] = i + 1;
+    buffer[1] = SA_ID_ALL;
+    buffer[2] = SERVICE_ID_READ_STATUS;
+    buffer[i] = this->checksum(buffer, i);
 
     this->buffer_.clear();
-    buffer[0] = i;
-    for (uint8_t j = 0; j < i; j++) {
+    for (uint8_t j = 0; j <= i; j++) {
       this->buffer_.push_back(buffer[j]);
     }
 

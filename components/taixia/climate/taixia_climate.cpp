@@ -491,9 +491,15 @@ using namespace esphome::climate;
      * 5: //---- stationary left
      */
 
-    ESP_LOGV(TAG, " handle_response %x %x %x %x %x %x %x %x %x", \
-        response[0], response[1], response[2], response[3], \
-        response[4], response[5], response[6], response[7], response[8]);
+    if (response.size() < 7 || response[0] > response.size() ||
+        response[1] != SA_ID_ALL || response[2] != SERVICE_ID_READ_STATUS) {
+      return;
+    }
+
+    ESP_LOGV(TAG, " handle_response len=%u %x %x %x %x %x %x",
+        (unsigned) response.size(),
+        response[0], response[1], response[2], response[3],
+        response[4], response[5]);
 
     for (i = 3; i < response[0] - 3; i+=3) {
       if ((response[i + 1] == 0xFF) && (response[i + 2] == 0xFF)) {

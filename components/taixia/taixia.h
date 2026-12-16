@@ -235,7 +235,7 @@ class TaiXia : public uart::UARTDevice, public Component {
   bool send(uint8_t packet_length, uint8_t date_type, uint8_t sa_id, uint8_t service_id, uint16_t data);
   bool send_cmd(const uint8_t *command, uint8_t *response, uint8_t len) {
     if (this->version_ < 3.0)
-      return write_command_(command, response, len, len, 60000);
+      return write_command_(command, response, len, len, 600);
     else
       return write_command_(command, response, len, len);
   }
