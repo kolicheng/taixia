@@ -23,10 +23,18 @@ static const uint32_t RX_STALE_MS = 250;
 static const uint32_t CMD_RESPONSE_TIMEOUT_MS = 350;
 // Short inter-frame gap (ms) after a command ACK before sending the next command.
 static const uint32_t CMD_INTER_FRAME_MS = 20;
+// Panasonic CZ-T007 virtual-IR power-off frame via hidden Service ID 0x70.
+// Triggers native factory mold-dry (drying) when the indoor unit's conditions
+// are met, unlike standard TaiSEIA 06:01:80:00:00:87 which hard-powers off.
+static const uint8_t PANASONIC_IR_POWER_OFF_CMD[13] = {
+    0x0D, 0x01, 0x70, 0x02, 0x20, 0xE0, 0x04, 0x80, 0x98, 0x33, 0x51, 0x00, 0xC0};
+// Wait after 0x70 ACK (matching CZ-T007's ~225 ms cadence) before status polling.
+static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
 
   void TaiXia::dump_config() {
     ESP_LOGCONFIG(TAG, "TaiXIA:");
     ESP_LOGCONFIG(TAG, "    SA_ID: %x", this->sa_id_);
+    ESP_LOGCONFIG(TAG, "    Panasonic IR power-off: %s", this->panasonic_ir_power_off_ ? "YES" : "NO");
   }
 
   // ---=== Calc XOR ===---
@@ -265,10 +273,35 @@ static const uint32_t CMD_INTER_FRAME_MS = 20;
       }
   }
 
+  bool TaiXia::power_off_climate() {
+    if (this->panasonic_ir_power_off_) {
+      uint8_t response[13] = {0};
+      if (this->send_cmd(PANASONIC_IR_POWER_OFF_CMD, response, sizeof(PANASONIC_IR_POWER_OFF_CMD)) &&
+          response[0] == 0x0D && response[1] == SA_ID_CLIMATE && response[2] == 0x70) {
+        ESP_LOGD(TAG, "Panasonic 0x70 virtual-IR power-off ACKed");
+        delay(PANASONIC_IR_POST_ACK_DELAY_MS);
+        return true;
+      }
+      ESP_LOGW(TAG, "Panasonic 0x70 power-off failed (resp=%02X:%02X:%02X), falling back to standard 0x80=0",
+               (unsigned) response[0], (unsigned) response[1], (unsigned) response[2]);
+    }
+
+    uint8_t response[6] = {0};
+    uint8_t cmd[6] = {0x06, SA_ID_CLIMATE, (uint8_t) (WRITE | SERVICE_ID_CLIMATE_STATUS), 0x00, 0x00, 0x00};
+    cmd[5] = this->checksum(cmd, 5);
+    return this->send_cmd(cmd, response, 6);
+  }
+
   void TaiXia::switch_command(uint8_t sa_id, uint8_t service_id, bool onoff) {
     ESP_LOGV(TAG, "switch command: %d %d %d %x", this->sa_id_, sa_id, service_id, onoff);
     if (this->sa_id_ != sa_id)
       return;
+
+    if ((sa_id == SA_ID_CLIMATE) && (service_id == SERVICE_ID_CLIMATE_STATUS) && !onoff &&
+        this->panasonic_ir_power_off_) {
+      this->power_off_climate();
+      return;
+    }
 
     uint8_t response[RESPONSE_LENGTH];
     uint8_t cmd[6] = {0x06, sa_id, (uint8_t)(WRITE | service_id), 0x00, 0x00, 0x00};

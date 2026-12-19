@@ -229,6 +229,8 @@ class TaiXia : public uart::UARTDevice, public Component {
   void register_listener(TaiXiaListener *listener) { this->listeners_.push_back(listener); }
   void set_optimistic(bool update) { this->optimistic_ = update; }
   bool get_optimistic() { return this->optimistic_; }
+  void set_panasonic_ir_power_off(bool enable) { this->panasonic_ir_power_off_ = enable; }
+  bool get_panasonic_ir_power_off() { return this->panasonic_ir_power_off_; }
 
   uint8_t checksum(const uint8_t *data, uint8_t len);
   void readline(bool handle_response);
@@ -240,6 +242,7 @@ class TaiXia : public uart::UARTDevice, public Component {
       return write_command_(command, response, len, len);
   }
   void switch_command(uint8_t sa_id, uint8_t service_id, bool onoff);
+  bool power_off_climate();
   void set_number(uint8_t sa_id, uint8_t service_id, float value);
   void get_number(uint8_t sa_id, uint8_t service_id, uint8_t *buffer);
   void button_command(uint8_t sa_id, uint8_t service_id, uint8_t value);
@@ -346,6 +349,7 @@ class TaiXia : public uart::UARTDevice, public Component {
   uint16_t max_length_{0};
   uint32_t response_time_{1};
   bool optimistic_{false};
+  bool panasonic_ir_power_off_{true};
   bool have_sensors_{false};
 
   std::vector<TaiXiaListener *> listeners_{};

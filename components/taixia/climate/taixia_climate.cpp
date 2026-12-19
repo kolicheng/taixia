@@ -87,12 +87,15 @@ using namespace esphome::climate;
     if (call.get_mode().has_value()) {
         this->mode = *call.get_mode();
         if (this->mode == CLIMATE_MODE_OFF) {
-            if (this->sa_id_ == 14)
-              command[2] = WRITE | SERVICE_ID_ERV_STATUS;
-            else
-              command[2] = WRITE | SERVICE_ID_CLIMATE_STATUS;
-            command[4] = 0x0;
             this->parent_->power_switch(false);
+            if (this->sa_id_ == 14) {
+              command[2] = WRITE | SERVICE_ID_ERV_STATUS;
+              command[4] = 0x0;
+              command[5] = this->parent_->checksum(command, 5);
+              this->parent_->send_cmd(command, buffer, 6);
+            } else {
+              this->parent_->power_off_climate();
+            }
         } else {
             uint8_t mode;
             if (this->sa_id_ == 14)
@@ -126,9 +129,9 @@ using namespace esphome::climate;
             else
               command[2] = WRITE | SERVICE_ID_CLIMATE_MODE;
             command[4] = mode;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
         }
-        command[5] = this->parent_->checksum(command, 5);
-        this->parent_->send_cmd(command, buffer, 6);
     }
 
     if (call.get_target_temperature().has_value()) {
@@ -233,53 +236,54 @@ using namespace esphome::climate;
 
     if (call.get_fan_mode().has_value()) {
       this->fan_mode = *call.get_fan_mode();
-      if (this->sa_id_ == 14)
-        command[2] = WRITE | SERVICE_ID_ERV_FAN_SPEED;
-      else
-        command[2] = WRITE | SERVICE_ID_CLIMATE_FAN_SPEED;
+      if ((this->fan_mode.value() == climate::CLIMATE_FAN_OFF) && (this->sa_id_ != 14)) {
+        this->parent_->power_off_climate();
+      } else {
+        if (this->sa_id_ == 14)
+          command[2] = WRITE | SERVICE_ID_ERV_FAN_SPEED;
+        else
+          command[2] = WRITE | SERVICE_ID_CLIMATE_FAN_SPEED;
 
-      switch (this->fan_mode.value()) {
-        case climate::CLIMATE_FAN_OFF:
-          if (this->sa_id_ == 14)
+        switch (this->fan_mode.value()) {
+          case climate::CLIMATE_FAN_OFF:
             command[2] = WRITE | SERVICE_ID_ERV_STATUS;
-          else
-            command[2] = WRITE | SERVICE_ID_CLIMATE_STATUS;
-          command[4] = 0;
-        break;
-        case climate::CLIMATE_FAN_ON:
-          if (this->sa_id_ == 14)
-            command[2] = WRITE | SERVICE_ID_ERV_STATUS;
-          else
-            command[2] = WRITE | SERVICE_ID_CLIMATE_STATUS;
-          command[4] = 1;
-        break;
-        case climate::CLIMATE_FAN_AUTO:
-          command[4] = 0;
-        break;
-        case climate::CLIMATE_FAN_LOW:
-          command[4] = 2;
-        break;
-        case climate::CLIMATE_FAN_MEDIUM:
-          command[4] = 3;
-        break;
-        case climate::CLIMATE_FAN_HIGH:
-          command[4] = 4;
-        break;
-        case climate::CLIMATE_FAN_MIDDLE:
-          command[4] = 3;
-        break;
-        case climate::CLIMATE_FAN_FOCUS:
-          command[4] = 5;
-        break;
-        case climate::CLIMATE_FAN_DIFFUSE:
-          command[4] = 6;
-        break;
-        case climate::CLIMATE_FAN_QUIET:
-          command[4] = 1;
-        break;
+            command[4] = 0;
+          break;
+          case climate::CLIMATE_FAN_ON:
+            if (this->sa_id_ == 14)
+              command[2] = WRITE | SERVICE_ID_ERV_STATUS;
+            else
+              command[2] = WRITE | SERVICE_ID_CLIMATE_STATUS;
+            command[4] = 1;
+          break;
+          case climate::CLIMATE_FAN_AUTO:
+            command[4] = 0;
+          break;
+          case climate::CLIMATE_FAN_LOW:
+            command[4] = 2;
+          break;
+          case climate::CLIMATE_FAN_MEDIUM:
+            command[4] = 3;
+          break;
+          case climate::CLIMATE_FAN_HIGH:
+            command[4] = 4;
+          break;
+          case climate::CLIMATE_FAN_MIDDLE:
+            command[4] = 3;
+          break;
+          case climate::CLIMATE_FAN_FOCUS:
+            command[4] = 5;
+          break;
+          case climate::CLIMATE_FAN_DIFFUSE:
+            command[4] = 6;
+          break;
+          case climate::CLIMATE_FAN_QUIET:
+            command[4] = 1;
+          break;
+        }
+        command[5] = this->parent_->checksum(command, 5);
+        this->parent_->send_cmd(command, buffer, 6);
       }
-      command[5] = this->parent_->checksum(command, 5);
-      this->parent_->send_cmd(command, buffer, 6);
     }
 
     if (call.get_swing_mode().has_value()) {
