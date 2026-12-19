@@ -24,7 +24,7 @@ static const char *const TAG = "taixia.switch";
       TAG,
       "Control is %s",
       (this->parent_->get_optimistic() ? "optimistic" : "pessimistic"));
-    if (!this->parent_->get_optimistic())
+    if (!this->parent_->get_optimistic() && !this->parent_->has_pending_status_poll())
       this->parent_->send(6, 0, SA_ID_ALL, SERVICE_ID_READ_STATUS, 0xFFFF);
   }
 

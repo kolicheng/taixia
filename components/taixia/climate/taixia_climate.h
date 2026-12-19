@@ -56,6 +56,7 @@ class TaiXiaClimate : public climate::Climate, public TaiXiaListener, public Pol
   bool supports_dry_{false};
   bool supports_fan_only_{false};
   bool supported_humidity_{false};
+  bool state_published_{false};
   uint8_t preset_modes_{0};
   uint16_t fan_modes_{0};
   uint8_t swing_modes_{0};
@@ -66,13 +67,6 @@ class TaiXiaClimate : public climate::Climate, public TaiXiaListener, public Pol
 
   void reset_state_();
   bool update_status_();
-  bool has_supported_preset_(climate::ClimatePreset target) {
-    for (auto p : this->traits_.get_supported_presets()) {
-      if (p == target)
-        return true;
-    }
-    return false;
-  }
 
   void handle_response(std::vector<uint8_t> &response) override;
 };

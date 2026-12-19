@@ -23,12 +23,6 @@ static const uint32_t RX_STALE_MS = 250;
 static const uint32_t CMD_RESPONSE_TIMEOUT_MS = 350;
 // Short inter-frame gap (ms) after a command ACK before sending the next command.
 static const uint32_t CMD_INTER_FRAME_MS = 20;
-// Minimum interval (ms) between duplicate READ_STATUS (0x08) polls to prevent glued packets.
-static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
-// Max time (ms) to let an in-flight 0x08 status reply finish arriving before sending a command.
-static const uint32_t STATUS_POLL_SETTLE_MS = 250;
-// Quiet gap (ms) indicating an in-flight status frame has finished arriving.
-static const uint32_t STATUS_POLL_QUIET_MS = 15;
 // Panasonic CZ-T007 virtual-IR power-off frame via hidden Service ID 0x70.
 // Triggers native factory mold-dry (drying) when the indoor unit's conditions
 // are met, unlike standard TaiSEIA 06:01:80:00:00:87 which hard-powers off.
@@ -36,6 +30,10 @@ static const uint8_t PANASONIC_IR_POWER_OFF_CMD[13] = {
     0x0D, 0x01, 0x70, 0x02, 0x20, 0xE0, 0x04, 0x80, 0x98, 0x33, 0x51, 0x00, 0xC0};
 // Wait after 0x70 ACK (matching CZ-T007's ~225 ms cadence) before status polling.
 static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
+// Window (ms) after an async 0x08 poll during which its reply may still be in flight.
+static const uint32_t ASYNC_POLL_QUIET_MS = 250;
+// Minimum interval (ms) between duplicate READ_STATUS (0x08) polls to prevent glued packets.
+static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
 
   void TaiXia::dump_config() {
     ESP_LOGCONFIG(TAG, "TaiXIA:");
@@ -60,39 +58,42 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
     if (rlen < 2)
       return false;
 
-    // If an async 0x08 status poll was sent moments ago, let its response drain
-    // into rx_ before transmitting a new command so frames don't collide.
-    if (this->status_poll_pending_) {
-      uint32_t last_rx_ms = 0;
-      while (millis() - this->last_status_poll_ms_ < STATUS_POLL_SETTLE_MS) {
-        bool got_byte = false;
-        while (this->available() && (this->rx_.size() < RX_BUFFER_MAX)) {
-          uint8_t c;
-          if (!this->read_byte(&c)) {
-            break;
-          }
-          this->rx_.push_back(c);
-          this->rx_last_byte_ms_ = millis();
-          last_rx_ms = this->rx_last_byte_ms_;
-          got_byte = true;
-        }
-        if (last_rx_ms != 0 && !got_byte && (millis() - last_rx_ms >= STATUS_POLL_QUIET_MS)) {
+    // Drain any already-buffered RX bytes into rx_. If an async 0x08 status
+    // poll was recently sent or a frame is mid-arrival, wait briefly for it to
+    // finish so our command doesn't collide with the incoming status stream.
+    const uint32_t drain_start = millis();
+    uint32_t last_rx = drain_start;
+    const bool in_flight = !this->rx_.empty() ||
+                           (this->last_async_poll_ms_ != 0 &&
+                            (drain_start - this->last_async_poll_ms_) < ASYNC_POLL_QUIET_MS);
+    while (true) {
+      bool got_byte = false;
+      while (this->available() && (this->rx_.size() < RX_BUFFER_MAX)) {
+        uint8_t c;
+        if (!this->read_byte(&c)) {
           break;
         }
-        delay(1);
+        this->rx_.push_back(c);
+        this->rx_last_byte_ms_ = millis();
+        last_rx = this->rx_last_byte_ms_;
+        got_byte = true;
       }
-      this->status_poll_pending_ = false;
-    }
-
-    // Preserve any already-buffered RX bytes for loop() instead of mixing them
-    // with the ACK for the command we are about to send.
-    while (this->available() && (this->rx_.size() < RX_BUFFER_MAX)) {
-      uint8_t c;
-      if (!this->read_byte(&c)) {
+      if (!in_flight && !got_byte) {
         break;
       }
-      this->rx_.push_back(c);
-      this->rx_last_byte_ms_ = millis();
+      if (!this->rx_.empty() && this->rx_[0] >= MIN_FRAME_LENGTH &&
+          this->rx_.size() >= this->rx_[0] && !this->available()) {
+        break;
+      }
+      const uint32_t now = millis();
+      if ((now - drain_start) >= ASYNC_POLL_QUIET_MS) {
+        break;
+      }
+      if (!got_byte && (now - last_rx) >= 25 &&
+          (this->rx_.empty() || (now - this->last_async_poll_ms_) >= ASYNC_POLL_QUIET_MS)) {
+        break;
+      }
+      delay(1);
     }
 
     this->flush();
@@ -103,25 +104,61 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
       delayMicroseconds(this->response_time_);
     }
 
+    // Wait for the matching ACK frame (length, SA_ID, service_id or 0xFF NACK,
+    // valid XOR checksum). Preserve any valid unrelated frames (such as a
+    // delayed 0x08 status response) into rx_ for loop().
+    std::vector<uint8_t> ack_buf;
+    ack_buf.reserve(rlen + 16);
     const uint32_t start_ms = millis();
-    while (static_cast<int>(this->available()) < static_cast<int>(rlen)) {
-      if (millis() - start_ms >= timeout) {
-        ESP_LOGE(TAG, "command timeout!");
-        return false;
+    while (millis() - start_ms < timeout) {
+      while (this->available()) {
+        uint8_t c;
+        if (!this->read_byte(&c)) {
+          break;
+        }
+        ack_buf.push_back(c);
+      }
+
+      while (!ack_buf.empty()) {
+        const uint8_t flen = ack_buf[0];
+        if (flen < MIN_FRAME_LENGTH || flen > MAX_FRAME_LENGTH) {
+          ack_buf.erase(ack_buf.begin());
+          continue;
+        }
+        if (ack_buf.size() < flen) {
+          break;
+        }
+        if (this->checksum(ack_buf.data(), flen - 1) == ack_buf[flen - 1]) {
+          if (flen == rlen && ack_buf[1] == command[1] &&
+              (ack_buf[2] == command[2] || ack_buf[2] == 0xFF)) {
+            memcpy(response, ack_buf.data(), rlen);
+            ack_buf.erase(ack_buf.begin(), ack_buf.begin() + flen);
+            for (uint8_t b : ack_buf) {
+              if (this->rx_.size() < RX_BUFFER_MAX) {
+                this->rx_.push_back(b);
+              }
+            }
+            if (!ack_buf.empty()) {
+              this->rx_last_byte_ms_ = millis();
+            }
+            delay(CMD_INTER_FRAME_MS);
+            return true;
+          }
+          // Valid unrelated frame: preserve in rx_ for loop().
+          for (size_t k = 0; k < flen && this->rx_.size() < RX_BUFFER_MAX; k++) {
+            this->rx_.push_back(ack_buf[k]);
+          }
+          this->rx_last_byte_ms_ = millis();
+          ack_buf.erase(ack_buf.begin(), ack_buf.begin() + flen);
+        } else {
+          ack_buf.erase(ack_buf.begin());
+        }
       }
       delay(1);
     }
 
-    // wait for data
-    bool ret = this->read_array(response, rlen);
-    if (!ret)
-      return false;
-    uint8_t crc = this->checksum(response, rlen - 1);
-    if (response[0] != rlen || crc != response[rlen - 1])
-      return false;
-
-    delay(CMD_INTER_FRAME_MS);
-    return true;
+    ESP_LOGE(TAG, "command timeout!");
+    return false;
   }
 
   bool TaiXia::write_command_(const uint8_t *command, uint8_t *response, uint8_t len, uint8_t rlen) {
@@ -303,13 +340,18 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
       }
   }
 
+  void TaiXia::schedule_status_poll(uint32_t delay_ms) {
+    this->status_poll_pending_ = true;
+    this->status_poll_due_ms_ = millis() + delay_ms;
+  }
+
   bool TaiXia::power_off_climate() {
     if (this->panasonic_ir_power_off_) {
       uint8_t response[13] = {0};
       if (this->send_cmd(PANASONIC_IR_POWER_OFF_CMD, response, sizeof(PANASONIC_IR_POWER_OFF_CMD)) &&
           response[0] == 0x0D && response[1] == SA_ID_CLIMATE && response[2] == 0x70) {
         ESP_LOGD(TAG, "Panasonic 0x70 virtual-IR power-off ACKed");
-        delay(PANASONIC_IR_POST_ACK_DELAY_MS);
+        this->schedule_status_poll(PANASONIC_IR_POST_ACK_DELAY_MS);
         return true;
       }
       ESP_LOGW(TAG, "Panasonic 0x70 power-off failed (resp=%02X:%02X:%02X), falling back to standard 0x80=0",
@@ -587,10 +629,6 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
       // i.e. XOR of the first len-1 bytes equals the last one.
       if (this->checksum(this->rx_.data(), len - 1) == this->rx_[len - 1]) {
         this->buffer_.assign(this->rx_.begin(), this->rx_.begin() + len);
-        if (this->buffer_.size() >= 3 && this->buffer_[1] == SA_ID_ALL &&
-            this->buffer_[2] == SERVICE_ID_READ_STATUS) {
-          this->status_poll_pending_ = false;
-        }
         for (auto &listener : this->listeners_)
           listener->on_response(this->sa_id_, this->buffer_);
         this->buffer_.clear();
@@ -602,14 +640,25 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
         this->rx_.erase(this->rx_.begin());
       }
     }
+
+    if (this->status_poll_pending_ &&
+        static_cast<int32_t>(millis() - this->status_poll_due_ms_) >= 0 &&
+        this->rx_.empty()) {
+      this->status_poll_pending_ = false;
+      if (this->version_ < 3.0) {
+        this->read_sa_status();
+      } else {
+        this->send(6, 0, SA_ID_ALL, SERVICE_ID_READ_STATUS, 0xFFFF);
+      }
+    }
   }
 
   bool TaiXia::send(uint8_t packet_length, uint8_t data_type, uint8_t sa_id, uint8_t service_id, uint16_t data) {
     uint8_t frame[255];
     const bool is_status_poll = (sa_id == SA_ID_ALL && service_id == SERVICE_ID_READ_STATUS);
 
-    if (is_status_poll && this->last_status_poll_ms_ != 0 &&
-        (millis() - this->last_status_poll_ms_) < STATUS_POLL_DEBOUNCE_MS) {
+    if (is_status_poll && this->last_async_poll_ms_ != 0 &&
+        (millis() - this->last_async_poll_ms_) < STATUS_POLL_DEBOUNCE_MS) {
       return true;
     }
 
@@ -633,9 +682,9 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
 
     this->write_array(frame, packet_length);
     this->flush();
-    if (is_status_poll) {
-      this->last_status_poll_ms_ = millis();
-      this->status_poll_pending_ = true;
+    if (sa_id == SA_ID_ALL && service_id == SERVICE_ID_READ_STATUS) {
+      this->last_async_poll_ms_ = millis();
+      this->status_poll_pending_ = false;
     }
     if (this->response_time_ != 0) {
       delayMicroseconds(this->response_time_);

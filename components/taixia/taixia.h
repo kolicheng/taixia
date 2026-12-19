@@ -245,6 +245,8 @@ class TaiXia : public uart::UARTDevice, public Component {
   }
   void switch_command(uint8_t sa_id, uint8_t service_id, bool onoff);
   bool power_off_climate();
+  void schedule_status_poll(uint32_t delay_ms);
+  bool has_pending_status_poll() const { return this->status_poll_pending_; }
   void set_number(uint8_t sa_id, uint8_t service_id, float value);
   void get_number(uint8_t sa_id, uint8_t service_id, uint8_t *buffer);
   void button_command(uint8_t sa_id, uint8_t service_id, uint8_t value);
@@ -345,14 +347,15 @@ class TaiXia : public uart::UARTDevice, public Component {
   // that have arrived but do not yet form a complete frame.
   std::vector<uint8_t> rx_;
   uint32_t rx_last_byte_ms_{0};
+  uint32_t last_async_poll_ms_{0};
+  bool status_poll_pending_{false};
+  uint32_t status_poll_due_ms_{0};
   uint8_t protocol_{0};
   uint8_t sa_id_{0};
   float version_{4.0};
   uint8_t len_{0};
   uint16_t max_length_{0};
   uint32_t response_time_{1};
-  uint32_t last_status_poll_ms_{0};
-  bool status_poll_pending_{false};
   bool optimistic_{false};
   bool panasonic_ir_power_off_{true};
   bool have_sensors_{false};

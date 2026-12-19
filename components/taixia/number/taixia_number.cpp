@@ -12,7 +12,7 @@ static const char *const TAG = "taixia.number";
   }
 
   void TaiXiaNumber::dump_config() {
-    LOG_NUMBER(TAG, " TaiXIA Number", this);
+    LOG_NUMBER("", "TaiXIA Number", this);
 
     if (!this->parent_->have_sensors())
       this->parent_->send(6, 0, 0, SERVICE_ID_READ_STATUS, 0xffff);
@@ -50,9 +50,9 @@ static const char *const TAG = "taixia.number";
         continue;
       }
       if (this->service_id_ == response[i]) {
-        const float new_state = static_cast<float>(get_u16(response, i + 1));
-        if (!this->has_state() || this->state != new_state) {
-          this->publish_state(new_state);
+        const float new_val = get_u16(response, i + 1);
+        if (!this->has_state() || this->state != new_val) {
+          this->publish_state(new_val);
         }
         return;
       }
