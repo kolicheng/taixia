@@ -696,6 +696,11 @@ using namespace esphome::climate;
     else
       this->swing_mode = climate::CLIMATE_SWING_OFF;
 
+    if ((this->sa_id_ == SA_ID_CLIMATE) && is_panasonic_mold_drying(response)) {
+      this->mode = CLIMATE_MODE_OFF;
+      this->action = CLIMATE_ACTION_DRYING;
+    }
+
     this->publish_state();
   }
 

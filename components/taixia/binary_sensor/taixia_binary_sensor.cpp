@@ -20,6 +20,14 @@ static const char *const TAG = "taixia.binary_sensor";
       return;
     }
 
+    if ((this->sa_id_ == SA_ID_CLIMATE) && (this->service_id_ == SERVICE_ID_CLIMATE_MOLD_DRYING)) {
+      const bool drying = is_panasonic_mold_drying(response);
+      if (!this->has_state() || this->state != drying) {
+        this->publish_state(drying);
+      }
+      return;
+    }
+
     ESP_LOGV(TAG, " handle_response len=%u %x %x %x %x %x %x",
         (unsigned) response.size(),
         response[0], response[1], response[2], response[3],
