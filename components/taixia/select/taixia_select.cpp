@@ -55,26 +55,25 @@ static const char *const TAG = "taixia.select";
         response[4], response[5]);
 
     for (i = 9; i < response[0] - 3; i+=3) {
+      if (this->service_id_ != response[i]) {
+        continue;
+      }
       switch (response[i]) {
         case SERVICE_ID_CLIMATE_FUZZY_MODE:
-            mapping_idx = get_mapping_idx(response, i, this->mappings_);
-        break;
         case SERVICE_ID_CLIMATE_DISPLAY_MODE:
-            mapping_idx = get_mapping_idx(response, i, this->mappings_);
-        break;
         case SERVICE_ID_CLIMATE_ACTIVITY:
-            mapping_idx = get_mapping_idx(response, i, this->mappings_);
-        break;
         case SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL:
-            mapping_idx = get_mapping_idx(response, i, this->mappings_);
-        break;
+          mapping_idx = get_mapping_idx(response, i, this->mappings_);
+          break;
       }
 
-      if ((mapping_idx != -1) && (this->service_id_ == response[i])) {
+      if (mapping_idx != static_cast<size_t>(-1)) {
         auto value = this->at(mapping_idx);
-        this->publish_state(value.value());
-        return;
+        if (value.has_value()) {
+          this->publish_state(value.value());
+        }
       }
+      return;
     }
   }
 
@@ -90,6 +89,7 @@ static const char *const TAG = "taixia.select";
       command[4] = mapping;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
+      this->publish_state(value);
       ESP_LOGV(
         TAG,
         "Control is %s",
@@ -168,6 +168,7 @@ static const char *const TAG = "taixia.select";
       command[4] = mapping;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
+      this->publish_state(value);
       ESP_LOGV(
         TAG,
         "Control is %s",
@@ -236,6 +237,7 @@ static const char *const TAG = "taixia.select";
       command[4] = mapping;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
+      this->publish_state(value);
       ESP_LOGV(
         TAG,
         "Control is %s",
@@ -299,6 +301,7 @@ static const char *const TAG = "taixia.select";
       command[4] = mapping;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
+      this->publish_state(value);
       ESP_LOGV(
         TAG,
         "Control is %s",
@@ -367,6 +370,7 @@ static const char *const TAG = "taixia.select";
       command[4] = mapping;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
+      this->publish_state(value);
       ESP_LOGV(
         TAG,
         "Control is %s",
@@ -430,6 +434,7 @@ static const char *const TAG = "taixia.select";
       command[4] = mapping;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
+      this->publish_state(value);
       ESP_LOGV(
         TAG,
         "Control is %s",

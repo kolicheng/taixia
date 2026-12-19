@@ -80,6 +80,7 @@ using namespace esphome::climate;
     uint8_t swing_horizontal = 0x00;
     uint8_t swing_horizontal_level = 0x03;
     uint8_t swing_vertical = 0x00;
+    uint8_t swing_vertical_level = 0x03;
 
     if (this->sa_id_ == 14)
       command[1] = SA_ID_ERV;
@@ -87,6 +88,7 @@ using namespace esphome::climate;
     if (call.get_mode().has_value()) {
         this->mode = *call.get_mode();
         if (this->mode == CLIMATE_MODE_OFF) {
+            this->action = CLIMATE_ACTION_OFF;
             this->parent_->power_switch(false);
             if (this->sa_id_ == 14) {
               command[2] = WRITE | SERVICE_ID_ERV_STATUS;
@@ -150,47 +152,62 @@ using namespace esphome::climate;
       command[2] = 0;
       switch (this->preset.value()) {
         case climate::CLIMATE_PRESET_NONE:
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_ECO(%2.2x) turn off", SERVICE_ID_CLIMATE_ECO);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_ECO;
-          command[4] = 0x00;
-          command[5] = this->parent_->checksum(command, 5);
-          this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_ECO)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_ECO(%2.2x) turn off", SERVICE_ID_CLIMATE_ECO);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_ECO;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
 
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_SELF_CLEANING(%2.2x) turn off", SERVICE_ID_CLIMATE_SELF_CLEANING);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_SELF_CLEANING;
-          command[4] = 0x00;
-          command[5] = this->parent_->checksum(command, 5);
-          this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_AWAY)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_SELF_CLEANING(%2.2x) turn off", SERVICE_ID_CLIMATE_SELF_CLEANING);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_SELF_CLEANING;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
 
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_BOOST(%2.2x) turn off", SERVICE_ID_CLIMATE_BOOST);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_BOOST;
-          command[4] = 0x00;
-          command[5] = this->parent_->checksum(command, 5);
-          this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_BOOST)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_BOOST(%2.2x) turn off", SERVICE_ID_CLIMATE_BOOST);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_BOOST;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
 
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_COMFORT(%2.2x) turn off", SERVICE_ID_CLIMATE_COMFORT);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_COMFORT;
-          command[4] = 0x00;
-          command[5] = this->parent_->checksum(command, 5);
-          this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_COMFORT)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_COMFORT(%2.2x) turn off", SERVICE_ID_CLIMATE_COMFORT);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_COMFORT;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
 
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_AIR_PURIFIER(%2.2x) turn off", SERVICE_ID_CLIMATE_AIR_PURIFIER);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_AIR_PURIFIER;
-          command[4] = 0x00;
-          command[5] = this->parent_->checksum(command, 5);
-          this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_HOME)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_AIR_PURIFIER(%2.2x) turn off", SERVICE_ID_CLIMATE_AIR_PURIFIER);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_AIR_PURIFIER;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
 
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_SLEEP(%2.2x) turn off", SERVICE_ID_CLIMATE_SLEEP);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_SLEEP;
-          command[4] = 0x00;
-          command[5] = this->parent_->checksum(command, 5);
-          this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_SLEEP)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_SLEEP(%2.2x) turn off", SERVICE_ID_CLIMATE_SLEEP);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_SLEEP;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
 
-          ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_ACTIVITY(%2.2x) turn off", SERVICE_ID_CLIMATE_ACTIVITY);
-          command[2] = WRITE | SERVICE_ID_CLIMATE_ACTIVITY;
-          command[4] = 0x00;
-          // command[5] = this->parent_->checksum(command, 5);
-          // this->parent_->send_cmd(command, buffer, 6);
+          if (this->has_supported_preset_(climate::CLIMATE_PRESET_ACTIVITY)) {
+            ESP_LOGV(TAG, "SERVICE_ID_CLIMATE_ACTIVITY(%2.2x) turn off", SERVICE_ID_CLIMATE_ACTIVITY);
+            command[2] = WRITE | SERVICE_ID_CLIMATE_ACTIVITY;
+            command[4] = 0x00;
+            command[5] = this->parent_->checksum(command, 5);
+            this->parent_->send_cmd(command, buffer, 6);
+          }
+          command[2] = 0;
           break;
         case climate::CLIMATE_PRESET_ECO:
           ESP_LOGV(TAG, "CLIMATE_PRESET_ECO=>SERVICE_ID_CLIMATE_ECO(%2.2x) turn ON", SERVICE_ID_CLIMATE_ECO);
@@ -293,22 +310,26 @@ using namespace esphome::climate;
           swing_horizontal = 0x00;        // turn off horizontal swing
           swing_horizontal_level = 0x03;  // set horizontal fan angle to center
           swing_vertical = 0x01;          // turn ON vertical swing
+          swing_vertical_level = 0x00;    // set vertical fan angle to swing
           break;
         case CLIMATE_SWING_HORIZONTAL:
           swing_horizontal = 0x01;        // turn ON horizontal swing
           swing_horizontal_level = 0x00;  // set horizontal fan angle to swing
           swing_vertical = 0x00;          // turn off vertical swing
+          swing_vertical_level = 0x03;    // set vertical fan angle to center
           break;
         case CLIMATE_SWING_BOTH:
           swing_horizontal = 0x01;        // turn ON horizontal swing
           swing_horizontal_level = 0x00;  // set horizontal fan angle to swing
           swing_vertical = 0x01;          // turn ON vertical swing
+          swing_vertical_level = 0x00;    // set vertical fan angle to swing
           break;
         //case CLIMATE_SWING_OFF:
         default:
           swing_horizontal = 0x00;        // turn off horizontal swing
           swing_horizontal_level = 0x03;  // set horizontal fan angle to center
           swing_vertical = 0x00;          // turn off vertical swing
+          swing_vertical_level = 0x03;    // set vertical fan angle to center
           break;
       }
       // send all swing settings
@@ -327,10 +348,10 @@ using namespace esphome::climate;
       command[5] = this->parent_->checksum(command, 5);
       this->parent_->send_cmd(command, buffer, 6);
 
-      // command[2] = WRITE | SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL;
-      // command[4] = swing_vertical_level;
-      // command[5] = this->parent_->checksum(command, 5);
-      // this->parent_->send_cmd(command, buffer, 6);
+      command[2] = WRITE | SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL;
+      command[4] = swing_vertical_level;
+      command[5] = this->parent_->checksum(command, 5);
+      this->parent_->send_cmd(command, buffer, 6);
     }
     this->publish_state();
     ESP_LOGV(
@@ -505,6 +526,10 @@ using namespace esphome::climate;
         response[0], response[1], response[2], response[3],
         response[4], response[5]);
 
+    if (this->has_supported_preset_(climate::CLIMATE_PRESET_NONE)) {
+      this->preset = climate::CLIMATE_PRESET_NONE;
+    }
+
     for (i = 3; i < response[0] - 3; i+=3) {
       if ((response[i + 1] == 0xFF) && (response[i + 2] == 0xFF)) {
         continue;
@@ -540,6 +565,7 @@ using namespace esphome::climate;
             case 3:
             default:
               this->mode = CLIMATE_MODE_AUTO;
+              this->action = CLIMATE_ACTION_IDLE;
               break;
           }
 
@@ -654,31 +680,31 @@ using namespace esphome::climate;
           break;
         // presets
         case SERVICE_ID_CLIMATE_ECO:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_ECO))
             this->preset = climate::CLIMATE_PRESET_ECO;
           break;
         case SERVICE_ID_CLIMATE_SELF_CLEANING:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_AWAY))
             this->preset = climate::CLIMATE_PRESET_AWAY;
           break;
         case SERVICE_ID_CLIMATE_BOOST:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_BOOST))
             this->preset = climate::CLIMATE_PRESET_BOOST;
           break;
         case SERVICE_ID_CLIMATE_COMFORT:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_COMFORT))
             this->preset = climate::CLIMATE_PRESET_COMFORT;
           break;
         case SERVICE_ID_CLIMATE_AIR_PURIFIER:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_HOME))
             this->preset = climate::CLIMATE_PRESET_HOME;
           break;
         case SERVICE_ID_CLIMATE_SLEEP:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_SLEEP))
             this->preset = climate::CLIMATE_PRESET_SLEEP;
           break;
         case SERVICE_ID_CLIMATE_ACTIVITY:
-          if (get_u16(response, i + 1) == 1)
+          if (get_u16(response, i + 1) == 1 && this->has_supported_preset_(climate::CLIMATE_PRESET_ACTIVITY))
             this->preset = climate::CLIMATE_PRESET_ACTIVITY;
           break;
         //

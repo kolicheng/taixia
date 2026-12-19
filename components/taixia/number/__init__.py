@@ -133,7 +133,7 @@ async def add_number(config, config_type, service_id, sa_id, max, min, step):
             min_value=min if CONF_MIN_VALUE not in conf else conf[CONF_MIN_VALUE],
             step=step,
         )
-        await cg.register_component(var, config)
+        await cg.register_component(var, conf)
         cg.add(getattr(taixia, f"set_{config_type}_number")(var))
         cg.add(var.set_parent(taixia))
         cg.add(var.set_service_id(service_id))

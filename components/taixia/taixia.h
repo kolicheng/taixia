@@ -351,6 +351,8 @@ class TaiXia : public uart::UARTDevice, public Component {
   uint8_t len_{0};
   uint16_t max_length_{0};
   uint32_t response_time_{1};
+  uint32_t last_status_poll_ms_{0};
+  bool status_poll_pending_{false};
   bool optimistic_{false};
   bool panasonic_ir_power_off_{true};
   bool have_sensors_{false};

@@ -66,6 +66,13 @@ class TaiXiaClimate : public climate::Climate, public TaiXiaListener, public Pol
 
   void reset_state_();
   bool update_status_();
+  bool has_supported_preset_(climate::ClimatePreset target) {
+    for (auto p : this->traits_.get_supported_presets()) {
+      if (p == target)
+        return true;
+    }
+    return false;
+  }
 
   void handle_response(std::vector<uint8_t> &response) override;
 };

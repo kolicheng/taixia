@@ -24,7 +24,7 @@ static const char *const TAG = "taixia.switch";
       TAG,
       "Control is %s",
       (this->parent_->get_optimistic() ? "optimistic" : "pessimistic"));
-    if (this->parent_->get_optimistic())
+    if (!this->parent_->get_optimistic())
       this->parent_->send(6, 0, SA_ID_ALL, SERVICE_ID_READ_STATUS, 0xFFFF);
   }
 
@@ -43,6 +43,9 @@ static const char *const TAG = "taixia.switch";
         response[4], response[5]);
 
     for (i = 3; i < response[0] - 3; i+=3) {
+      if ((response[i + 1] == 0xFF) && (response[i + 2] == 0xFF)) {
+        continue;
+      }
       if (this->service_id_ == response[i]) {
         new_state = bool(response[i + 2]);
         if (((this->sa_id_ == SA_ID_CLIMATE) && (this->service_id_ == SERVICE_ID_CLIMATE_BEEPER)) || 

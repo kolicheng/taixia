@@ -23,6 +23,12 @@ static const uint32_t RX_STALE_MS = 250;
 static const uint32_t CMD_RESPONSE_TIMEOUT_MS = 350;
 // Short inter-frame gap (ms) after a command ACK before sending the next command.
 static const uint32_t CMD_INTER_FRAME_MS = 20;
+// Minimum interval (ms) between duplicate READ_STATUS (0x08) polls to prevent glued packets.
+static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
+// Max time (ms) to let an in-flight 0x08 status reply finish arriving before sending a command.
+static const uint32_t STATUS_POLL_SETTLE_MS = 250;
+// Quiet gap (ms) indicating an in-flight status frame has finished arriving.
+static const uint32_t STATUS_POLL_QUIET_MS = 15;
 // Panasonic CZ-T007 virtual-IR power-off frame via hidden Service ID 0x70.
 // Triggers native factory mold-dry (drying) when the indoor unit's conditions
 // are met, unlike standard TaiSEIA 06:01:80:00:00:87 which hard-powers off.
@@ -53,6 +59,30 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
       return true;
     if (rlen < 2)
       return false;
+
+    // If an async 0x08 status poll was sent moments ago, let its response drain
+    // into rx_ before transmitting a new command so frames don't collide.
+    if (this->status_poll_pending_) {
+      uint32_t last_rx_ms = 0;
+      while (millis() - this->last_status_poll_ms_ < STATUS_POLL_SETTLE_MS) {
+        bool got_byte = false;
+        while (this->available() && (this->rx_.size() < RX_BUFFER_MAX)) {
+          uint8_t c;
+          if (!this->read_byte(&c)) {
+            break;
+          }
+          this->rx_.push_back(c);
+          this->rx_last_byte_ms_ = millis();
+          last_rx_ms = this->rx_last_byte_ms_;
+          got_byte = true;
+        }
+        if (last_rx_ms != 0 && !got_byte && (millis() - last_rx_ms >= STATUS_POLL_QUIET_MS)) {
+          break;
+        }
+        delay(1);
+      }
+      this->status_poll_pending_ = false;
+    }
 
     // Preserve any already-buffered RX bytes for loop() instead of mixing them
     // with the ACK for the command we are about to send.
@@ -87,7 +117,7 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
     if (!ret)
       return false;
     uint8_t crc = this->checksum(response, rlen - 1);
-    if (crc != response[rlen - 1])
+    if (response[0] != rlen || crc != response[rlen - 1])
       return false;
 
     delay(CMD_INTER_FRAME_MS);
@@ -458,6 +488,13 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
   void TaiXia::readline(bool handle_response) {
       uint8_t c, len;
       uint8_t response[255];
+      const uint32_t start_ms = millis();
+      while (!this->available()) {
+        if (millis() - start_ms >= CMD_RESPONSE_TIMEOUT_MS) {
+          return;
+        }
+        delay(1);
+      }
       if (!read_byte(&c)) {
         return;
       }
@@ -550,6 +587,10 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
       // i.e. XOR of the first len-1 bytes equals the last one.
       if (this->checksum(this->rx_.data(), len - 1) == this->rx_[len - 1]) {
         this->buffer_.assign(this->rx_.begin(), this->rx_.begin() + len);
+        if (this->buffer_.size() >= 3 && this->buffer_[1] == SA_ID_ALL &&
+            this->buffer_[2] == SERVICE_ID_READ_STATUS) {
+          this->status_poll_pending_ = false;
+        }
         for (auto &listener : this->listeners_)
           listener->on_response(this->sa_id_, this->buffer_);
         this->buffer_.clear();
@@ -565,6 +606,12 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
 
   bool TaiXia::send(uint8_t packet_length, uint8_t data_type, uint8_t sa_id, uint8_t service_id, uint16_t data) {
     uint8_t frame[255];
+    const bool is_status_poll = (sa_id == SA_ID_ALL && service_id == SERVICE_ID_READ_STATUS);
+
+    if (is_status_poll && this->last_status_poll_ms_ != 0 &&
+        (millis() - this->last_status_poll_ms_) < STATUS_POLL_DEBOUNCE_MS) {
+      return true;
+    }
 
     if (this->protocol_ != data_type)
       data_type = this->protocol_;
@@ -586,6 +633,10 @@ static const uint32_t PANASONIC_IR_POST_ACK_DELAY_MS = 250;
 
     this->write_array(frame, packet_length);
     this->flush();
+    if (is_status_poll) {
+      this->last_status_poll_ms_ = millis();
+      this->status_poll_pending_ = true;
+    }
     if (this->response_time_ != 0) {
       delayMicroseconds(this->response_time_);
     }

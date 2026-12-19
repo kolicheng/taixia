@@ -5,7 +5,7 @@
 namespace esphome {
 namespace taixia {
 
-static const char *const TAG = "taixia.nubmer";
+static const char *const TAG = "taixia.number";
 
   static inline uint16_t get_u16(std::vector<uint8_t> &response, int start) {
     return (response[start] << 8) + response[start + 1];
@@ -46,8 +46,14 @@ static const char *const TAG = "taixia.nubmer";
         response[4], response[5]);
 
     for (i = 3; i < response[0] - 3; i+=3) {
+      if ((response[i + 1] == 0xFF) && (response[i + 2] == 0xFF)) {
+        continue;
+      }
       if (this->service_id_ == response[i]) {
-        this->publish_state(get_u16(response, i + 1));
+        const float new_state = static_cast<float>(get_u16(response, i + 1));
+        if (!this->has_state() || this->state != new_state) {
+          this->publish_state(new_state);
+        }
         return;
       }
     }

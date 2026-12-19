@@ -29,6 +29,7 @@ from esphome.const import (
     ICON_WATER_PERCENT,
     ICON_CHEMICAL_WEAPON,
     STATE_CLASS_MEASUREMENT,
+    STATE_CLASS_TOTAL_INCREASING,
     UNIT_CELSIUS,
     UNIT_AMPERE,
     UNIT_HOUR,
@@ -156,9 +157,9 @@ CONFIG_SCHEMA = cv.typed_schema(
                 cv.Optional(CONF_ENERGY_CONSUMPTON): sensor.sensor_schema(
                     unit_of_measurement=UNIT_KILOWATT_HOURS,
                     icon=ICON_CURRENT_AC,
-                    accuracy_decimals=0,
+                    accuracy_decimals=1,
                     device_class=DEVICE_CLASS_ENERGY,
-                    state_class=STATE_CLASS_MEASUREMENT,
+                    state_class=STATE_CLASS_TOTAL_INCREASING,
                 ),
                 cv.Optional(CONF_OPERATING_HOURS): sensor.sensor_schema(
                     unit_of_measurement=UNIT_HOUR,
@@ -277,9 +278,9 @@ CONFIG_SCHEMA = cv.typed_schema(
                 cv.Optional(CONF_ENERGY_CONSUMPTON): sensor.sensor_schema(
                     unit_of_measurement=UNIT_KILOWATT_HOURS,
                     icon=ICON_CURRENT_AC,
-                    accuracy_decimals=0,
+                    accuracy_decimals=1,
                     device_class=DEVICE_CLASS_ENERGY,
-                    state_class=STATE_CLASS_MEASUREMENT,
+                    state_class=STATE_CLASS_TOTAL_INCREASING,
                 ),
             }
         ).extend(cv.polling_component_schema('30s')),
@@ -396,9 +397,9 @@ CONFIG_SCHEMA = cv.typed_schema(
                 cv.Optional(CONF_ENERGY_CONSUMPTON): sensor.sensor_schema(
                     unit_of_measurement=UNIT_KILOWATT_HOURS,
                     icon=ICON_CURRENT_AC,
-                    accuracy_decimals=0,
+                    accuracy_decimals=1,
                     device_class=DEVICE_CLASS_ENERGY,
-                    state_class=STATE_CLASS_MEASUREMENT,
+                    state_class=STATE_CLASS_TOTAL_INCREASING,
                 ),
             }
         ).extend(cv.polling_component_schema('30s')),
@@ -474,9 +475,9 @@ CONFIG_SCHEMA = cv.typed_schema(
                 cv.Optional(CONF_ENERGY_CONSUMPTON): sensor.sensor_schema(
                     unit_of_measurement=UNIT_KILOWATT_HOURS,
                     icon=ICON_CURRENT_AC,
-                    accuracy_decimals=0,
+                    accuracy_decimals=1,
                     device_class=DEVICE_CLASS_ENERGY,
-                    state_class=STATE_CLASS_MEASUREMENT,
+                    state_class=STATE_CLASS_TOTAL_INCREASING,
                 ),
             }
         ).extend(cv.polling_component_schema('30s')),
