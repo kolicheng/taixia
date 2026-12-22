@@ -8,6 +8,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/uart/uart.h"
 
+#include <cstring>
 #include <vector>
 
 namespace esphome {
@@ -260,6 +261,15 @@ class TaiXia : public uart::UARTDevice, public Component {
       this->power_switch_->publish_state(state);
   }
 
+  // Publish Panasonic H'1A boost_mode ("normal" / "boost" / "quiet") with dedupe.
+  void publish_boost_mode(const char *text) {
+    if (this->boost_mode_textsensor_ != nullptr &&
+        (this->last_boost_mode_ == nullptr || std::strcmp(this->last_boost_mode_, text) != 0)) {
+      this->last_boost_mode_ = text;
+      this->boost_mode_textsensor_->publish_state(text);
+    }
+  }
+
   // TaiXIA
   TAIXIA_BINARY_SENSOR(power_binary_sensor)
   TAIXIA_BUTTON(get_info_button)
@@ -270,6 +280,7 @@ class TaiXia : public uart::UARTDevice, public Component {
   TAIXIA_TEXT_SENSOR(model_textsensor)
   TAIXIA_TEXT_SENSOR(version_textsensor)
   TAIXIA_TEXT_SENSOR(services_textsensor)
+  TAIXIA_TEXT_SENSOR(boost_mode_textsensor)
   TAIXIA_SWITCH(power_switch)
 
   // Climate 0x01
@@ -359,6 +370,7 @@ class TaiXia : public uart::UARTDevice, public Component {
   bool optimistic_{false};
   bool panasonic_ir_power_off_{true};
   bool have_sensors_{false};
+  const char *last_boost_mode_{nullptr};
 
   std::vector<TaiXiaListener *> listeners_{};
 

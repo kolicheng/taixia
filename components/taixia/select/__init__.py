@@ -32,6 +32,7 @@ ElectricFanSelect = taixia_ns.class_("ElectricFanSelect", select.Select, cg.Comp
 
 CONF_FUZZY_MODE = "fuzzy_mode"
 CONF_DISPLAY_MODE = "display_mode"
+CONF_SWING_VERTICAL_LEVEL = "swing_vertical_level"
 CONF_SWING_HORIZONTAL_LEVEL = "swing_horizontal_level"
 CONF_MOTION_DETECT = "motion_detect"
 
@@ -51,6 +52,7 @@ DEFAULT_ICON = "mdi:format-list-bulleted"
 ICONS = {
     CONF_FUZZY_MODE: "mdi:chip",
     CONF_DISPLAY_MODE: "mdi:lightbulb-on-outline",
+    CONF_SWING_VERTICAL_LEVEL: "mdi:pan-vertical",
     CONF_SWING_HORIZONTAL_LEVEL: "mdi:pan-horizontal",
     CONF_MOTION_DETECT: "mdi:motion-sensor",
     CONF_OPERATING_PROGRAM: "mdi:state-machine",
@@ -79,13 +81,24 @@ OPTIONS_DISPLAY_MODE= {
     "Off": 3
 }
 
+OPTIONS_SWING_VERTICAL_LEVEL = {
+    "0": 0,   # swing
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+    "5": 5
+}
+
 OPTIONS_SWING_HORIZONTAL_LEVEL = {
     "↔": 0,   # swing
     "→": 1,   # east
     "↘": 2,   # south-east
     "↓↓": 3,  # south
     "↙": 4,   # south-west
-    "←": 5    # west
+    "←": 5,   # west
+    "6": 6,
+    "7": 7
 }
 
 OPTIONS_MOTION_DETECT = {
@@ -200,6 +213,11 @@ OPTIONS_PRE_HEAT_COOL = {
     "60mins": 2
 }
 
+AC_SELECT_OPTIONS_SCHEMA = cv.Any(
+    cv.All(cv.ensure_list(cv.string_strict), cv.Length(min=1)),
+    cv.Schema({cv.string_strict: cv.int_range(min=0, max=255)}),
+)
+
 CONFIG_SCHEMA = cv.typed_schema(
     {
         CONF_AIR_CONDITIONER: cv.COMPONENT_SCHEMA.extend(
@@ -211,9 +229,7 @@ CONFIG_SCHEMA = cv.typed_schema(
                     icon=ICONS.get(CONF_FUZZY_MODE, DEFAULT_ICON)
                 ).extend(
                     {
-                        cv.Optional(CONF_OPTIONS): cv.All(
-                            cv.ensure_list(cv.string_strict), cv.Length(min=1)
-                        )
+                        cv.Optional(CONF_OPTIONS): AC_SELECT_OPTIONS_SCHEMA
                     }
                 ),
                 cv.Optional(CONF_DISPLAY_MODE): select.select_schema(
@@ -221,9 +237,7 @@ CONFIG_SCHEMA = cv.typed_schema(
                     icon=ICONS.get(CONF_DISPLAY_MODE, DEFAULT_ICON)
                 ).extend(
                     {
-                        cv.Optional(CONF_OPTIONS): cv.All(
-                            cv.ensure_list(cv.string_strict), cv.Length(min=1)
-                        )
+                        cv.Optional(CONF_OPTIONS): AC_SELECT_OPTIONS_SCHEMA
                     }
                 ),
                 cv.Optional(CONF_MOTION_DETECT): select.select_schema(
@@ -231,9 +245,15 @@ CONFIG_SCHEMA = cv.typed_schema(
                     icon=ICONS.get(CONF_MOTION_DETECT, DEFAULT_ICON)
                 ).extend(
                     {
-                        cv.Optional(CONF_OPTIONS): cv.All(
-                            cv.ensure_list(cv.string_strict), cv.Length(min=1)
-                        )
+                        cv.Optional(CONF_OPTIONS): AC_SELECT_OPTIONS_SCHEMA
+                    }
+                ),
+                cv.Optional(CONF_SWING_VERTICAL_LEVEL): select.select_schema(
+                    AirConditionerSelect,
+                    icon=ICONS.get(CONF_SWING_VERTICAL_LEVEL, DEFAULT_ICON)
+                ).extend(
+                    {
+                        cv.Optional(CONF_OPTIONS): AC_SELECT_OPTIONS_SCHEMA
                     }
                 ),
                 cv.Optional(CONF_SWING_HORIZONTAL_LEVEL): select.select_schema(
@@ -241,9 +261,7 @@ CONFIG_SCHEMA = cv.typed_schema(
                     icon=ICONS.get(CONF_SWING_HORIZONTAL_LEVEL, DEFAULT_ICON)
                 ).extend(
                     {
-                        cv.Optional(CONF_OPTIONS): cv.All(
-                            cv.ensure_list(cv.string_strict), cv.Length(min=1)
-                        )
+                        cv.Optional(CONF_OPTIONS): AC_SELECT_OPTIONS_SCHEMA
                     }
                 )
 
@@ -397,8 +415,10 @@ CONFIG_SCHEMA = cv.typed_schema(
 
 
 def get_options(options, all_options):
+    if isinstance(options, dict):
+        return dict(options) if options else all_options
     new_options = {}
-    for option in options:
+    for option in options or []:
         if option in list(all_options.keys()):
             new_options[option] = all_options[option]
     if len(new_options) < 1:
@@ -414,6 +434,9 @@ async def to_code(config):
     taixia = await cg.get_variable(config[CONF_TAIXIA_ID])
 
     sel = None
+    motion_sel = None
+    swing_vert_sel = None
+    swing_horiz_sel = None
     if config[CONF_TYPE] == CONF_AIR_CONDITIONER:
         cg.add(var.set_sa_id(0x01))
         if CONF_FUZZY_MODE in config:
@@ -438,6 +461,18 @@ async def to_code(config):
             cg.add(taixia.register_listener(sel))
             cg.add(sel.set_taixia_parent(taixia))
 
+        if CONF_SWING_VERTICAL_LEVEL in config:
+            options_map = get_options(config[CONF_SWING_VERTICAL_LEVEL].get(
+                CONF_OPTIONS, {}), OPTIONS_SWING_VERTICAL_LEVEL)
+            sel = await select.new_select(config[CONF_SWING_VERTICAL_LEVEL],
+                    options=list(options_map.keys()))
+            cg.add(var.set_swing_vertical_level_select(sel))
+            cg.add(sel.set_service_id(0x0F))
+            cg.add(sel.set_select_mappings(list(options_map.values())))
+            cg.add(taixia.register_listener(sel))
+            cg.add(sel.set_taixia_parent(taixia))
+            swing_vert_sel = sel
+
         if CONF_SWING_HORIZONTAL_LEVEL in config:
             options_map = get_options(config[CONF_SWING_HORIZONTAL_LEVEL].get(
                 CONF_OPTIONS, {}), OPTIONS_SWING_HORIZONTAL_LEVEL)
@@ -448,6 +483,7 @@ async def to_code(config):
             cg.add(sel.set_select_mappings(list(options_map.values())))
             cg.add(taixia.register_listener(sel))
             cg.add(sel.set_taixia_parent(taixia))
+            swing_horiz_sel = sel
 
         if CONF_MOTION_DETECT in config:
             options_map = get_options(config[CONF_MOTION_DETECT].get(
@@ -459,6 +495,13 @@ async def to_code(config):
             cg.add(sel.set_select_mappings(list(options_map.values())))
             cg.add(taixia.register_listener(sel))
             cg.add(sel.set_taixia_parent(taixia))
+            motion_sel = sel
+
+        if motion_sel is not None:
+            if swing_vert_sel is not None:
+                cg.add(motion_sel.set_swing_vertical_level_select(swing_vert_sel))
+            if swing_horiz_sel is not None:
+                cg.add(motion_sel.set_swing_horizontal_level_select(swing_horiz_sel))
 
     elif config[CONF_TYPE] == CONF_WASHING_MACHINE:
         cg.add(var.set_sa_id(0x03))

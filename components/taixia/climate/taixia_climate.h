@@ -59,6 +59,7 @@ class TaiXiaClimate : public climate::Climate, public TaiXiaListener, public Pol
   bool supported_humidity_{false};
   bool panasonic_ir_power_off_{true};
   bool state_published_{false};
+  uint32_t command_lock_until_ms_{0};
   uint8_t preset_modes_{0};
   uint16_t fan_modes_{0};
   uint8_t swing_modes_{0};

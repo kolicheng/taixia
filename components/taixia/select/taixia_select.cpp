@@ -1,3 +1,4 @@
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "taixia_select.h"
@@ -6,6 +7,20 @@ namespace esphome {
 namespace taixia {
 
 static const char *const TAG = "taixia.select";
+static const uint32_t SELECT_COMMAND_LOCK_MS = 2000;
+
+  void AirConditionerSelect::publish_value(uint8_t value) {
+    auto it = std::find(this->mappings_.cbegin(), this->mappings_.cend(), value);
+    if (it == this->mappings_.cend())
+      return;
+    size_t idx = std::distance(this->mappings_.cbegin(), it);
+    auto label = this->at(idx);
+    if (!label.has_value())
+      return;
+    this->publish_state(label.value());
+    uint32_t until = millis() + SELECT_COMMAND_LOCK_MS;
+    this->command_lock_until_ms_ = (until == 0) ? 1 : until;
+  }
 
   static inline uint16_t get_u16(std::vector<uint8_t> &response, int start) {
     return (response[start] << 8) + response[start + 1];
@@ -36,6 +51,8 @@ static const char *const TAG = "taixia.select";
       LOG_SELECT("  ", "Display Mode", this->display_mode_select_);
     if (this->motion_detect_select_ != nullptr)
       LOG_SELECT("  ", "Motion Detect", this->motion_detect_select_);
+    if (this->swing_vertical_level_select_ != nullptr)
+      LOG_SELECT("  ", "Swing vertical level", this->swing_vertical_level_select_);
     if (this->swing_horizontal_level_select_ != nullptr)
       LOG_SELECT("  ", "Swing horizontal level", this->swing_horizontal_level_select_);
   }
@@ -54,7 +71,26 @@ static const char *const TAG = "taixia.select";
         response[0], response[1], response[2], response[3],
         response[4], response[5]);
 
-    for (i = 9; i < response[0] - 3; i+=3) {
+    // Track H'0F / H'11 / H'19 across all AC select instances for motion_detect linkage.
+    for (i = 3; i < response[0] - 3; i += 3) {
+      if ((response[i + 1] == 0xFF) && (response[i + 2] == 0xFF)) {
+        continue;
+      }
+      if (response[i] == SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL) {
+        this->current_swing_vert_ = response[i + 2];
+      } else if (response[i] == SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL) {
+        this->current_swing_horiz_ = response[i + 2];
+      } else if (response[i] == SERVICE_ID_CLIMATE_ACTIVITY) {
+        this->current_motion_ = response[i + 2];
+      }
+    }
+
+    if (this->command_lock_until_ms_ != 0 &&
+        static_cast<int32_t>(millis() - this->command_lock_until_ms_) < 0) {
+      return;
+    }
+
+    for (i = 3; i < response[0] - 3; i+=3) {
       if (this->service_id_ != response[i]) {
         continue;
       }
@@ -62,6 +98,7 @@ static const char *const TAG = "taixia.select";
         case SERVICE_ID_CLIMATE_FUZZY_MODE:
         case SERVICE_ID_CLIMATE_DISPLAY_MODE:
         case SERVICE_ID_CLIMATE_ACTIVITY:
+        case SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL:
         case SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL:
           mapping_idx = get_mapping_idx(response, i, this->mappings_);
           break;
@@ -82,30 +119,119 @@ static const char *const TAG = "taixia.select";
     uint8_t buffer[6];
     auto idx = this->index_of(value);
 
-    if (idx.has_value()) {
-      uint8_t mapping = this->mappings_.at(idx.value());
-      ESP_LOGV(TAG, "Setting value to %u:%s", mapping, value.c_str());
-      command[2] = WRITE | this->service_id_;
-      command[4] = mapping;
-      command[5] = this->parent_->checksum(command, 5);
-      this->parent_->send_cmd(command, buffer, 6);
-      ESP_LOGV(
-        TAG,
-        "Control is %s",
-        (this->parent_->get_optimistic() ? "optimistic" : "pessimistic"));
-      if (!this->parent_->get_optimistic()) {
-        if (this->parent_->get_version() < 3.0) {
-          this->parent_->read_sa_status();
-        } else {
-          this->parent_->send(6, 0, 0, SERVICE_ID_READ_STATUS, 0xffff);
-        }
-      } else {
-        this->publish_state(value);
+    if (!idx.has_value()) {
+      ESP_LOGW(TAG, "Invalid value %s", value.c_str());
+      return;
+    }
+
+    uint8_t mapping = this->mappings_.at(idx.value());
+    ESP_LOGV(TAG, "Setting value to %u:%s", mapping, value.c_str());
+
+    // Refuse manual louver level writes while Panasonic motion_detect (H'19) is active.
+    if ((this->service_id_ == SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL ||
+         this->service_id_ == SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL) &&
+        this->current_motion_ != 0xFF && this->current_motion_ != 0) {
+      ESP_LOGW(TAG, "Swing change refused: motion_detect is active (H'19=%u)",
+               (unsigned) this->current_motion_);
+      uint8_t cur = (this->service_id_ == SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL)
+                    ? this->current_swing_vert_ : this->current_swing_horiz_;
+      auto it = std::find(this->mappings_.cbegin(), this->mappings_.cend(), cur);
+      if (it != this->mappings_.cend()) {
+        size_t snap_idx = std::distance(this->mappings_.cbegin(), it);
+        auto label = this->at(snap_idx);
+        if (label.has_value())
+          this->publish_state(label.value());
       }
       return;
     }
 
-    ESP_LOGW(TAG, "Invalid value %s", value.c_str());
+    if (this->service_id_ == SERVICE_ID_CLIMATE_ACTIVITY) {
+      const uint8_t old_mapping = (this->current_motion_ == 0xFF) ? 0 : this->current_motion_;
+      const bool entering = (mapping > 0) && (old_mapping == 0);
+      const bool leaving = (mapping == 0) && (old_mapping > 0);
+
+      if (entering) {
+        if (this->current_swing_vert_ != 0xFF)
+          this->saved_swing_vert_ = this->current_swing_vert_;
+        if (this->current_swing_horiz_ != 0xFF)
+          this->saved_swing_horiz_ = this->current_swing_horiz_;
+
+        command[2] = WRITE | SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL;
+        command[4] = 0;
+        command[5] = this->parent_->checksum(command, 5);
+        this->parent_->send_cmd(command, buffer, 6);
+        this->current_swing_vert_ = 0;
+
+        command[2] = WRITE | SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL;
+        command[4] = 0;
+        command[5] = this->parent_->checksum(command, 5);
+        this->parent_->send_cmd(command, buffer, 6);
+        this->current_swing_horiz_ = 0;
+
+        if (this->swing_vertical_level_select_ != nullptr) {
+          static_cast<AirConditionerSelect *>(this->swing_vertical_level_select_)->publish_value(0);
+        }
+        if (this->swing_horizontal_level_select_ != nullptr) {
+          static_cast<AirConditionerSelect *>(this->swing_horizontal_level_select_)->publish_value(0);
+        }
+      }
+
+      command[2] = WRITE | this->service_id_;
+      command[4] = mapping;
+      command[5] = this->parent_->checksum(command, 5);
+      this->parent_->send_cmd(command, buffer, 6);
+      this->current_motion_ = mapping;
+
+      if (leaving) {
+        if (this->saved_swing_vert_ != 0xFF) {
+          command[2] = WRITE | SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL;
+          command[4] = this->saved_swing_vert_;
+          command[5] = this->parent_->checksum(command, 5);
+          this->parent_->send_cmd(command, buffer, 6);
+          this->current_swing_vert_ = this->saved_swing_vert_;
+          if (this->swing_vertical_level_select_ != nullptr) {
+            static_cast<AirConditionerSelect *>(this->swing_vertical_level_select_)
+                ->publish_value(this->saved_swing_vert_);
+          }
+        }
+        if (this->saved_swing_horiz_ != 0xFF) {
+          command[2] = WRITE | SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL;
+          command[4] = this->saved_swing_horiz_;
+          command[5] = this->parent_->checksum(command, 5);
+          this->parent_->send_cmd(command, buffer, 6);
+          this->current_swing_horiz_ = this->saved_swing_horiz_;
+          if (this->swing_horizontal_level_select_ != nullptr) {
+            static_cast<AirConditionerSelect *>(this->swing_horizontal_level_select_)
+                ->publish_value(this->saved_swing_horiz_);
+          }
+        }
+      }
+    } else {
+      command[2] = WRITE | this->service_id_;
+      command[4] = mapping;
+      command[5] = this->parent_->checksum(command, 5);
+      this->parent_->send_cmd(command, buffer, 6);
+      if (this->service_id_ == SERVICE_ID_CLIMATE_SWING_VERTICAL_LEVEL) {
+        this->current_swing_vert_ = mapping;
+      } else if (this->service_id_ == SERVICE_ID_CLIMATE_SWING_HORIZONTAL_LEVEL) {
+        this->current_swing_horiz_ = mapping;
+      }
+    }
+
+    this->publish_state(value);
+    uint32_t until = millis() + SELECT_COMMAND_LOCK_MS;
+    this->command_lock_until_ms_ = (until == 0) ? 1 : until;
+    ESP_LOGV(
+      TAG,
+      "Control is %s",
+      (this->parent_->get_optimistic() ? "optimistic" : "pessimistic"));
+    if (!this->parent_->get_optimistic()) {
+      if (this->parent_->get_version() < 3.0) {
+        this->parent_->read_sa_status();
+      } else {
+        this->parent_->send(6, 0, 0, SERVICE_ID_READ_STATUS, 0xffff);
+      }
+    }
   }
 
   void WashingMachineSelect::dump_config() {

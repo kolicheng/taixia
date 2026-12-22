@@ -1,3 +1,4 @@
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "taixia_switch.h"
@@ -6,6 +7,7 @@ namespace esphome {
 namespace taixia {
 
 static const char *const TAG = "taixia.switch";
+static const uint32_t SWITCH_COMMAND_LOCK_MS = 2000;
 
   void TaiXiaSwitch::dump_config() {
     LOG_SWITCH("", "TaiXIA Switch", this);
@@ -20,6 +22,12 @@ static const char *const TAG = "taixia.switch";
       state = !state;
     this->parent_->switch_command(this->sa_id_, this->service_id_, state);
     this->publish_state(org_state);
+    if (!this->parent_->has_pending_status_poll()) {
+      uint32_t until = millis() + SWITCH_COMMAND_LOCK_MS;
+      this->command_lock_until_ms_ = (until == 0) ? 1 : until;
+    } else {
+      this->command_lock_until_ms_ = 0;
+    }
     ESP_LOGV(
       TAG,
       "Control is %s",
@@ -52,11 +60,20 @@ static const char *const TAG = "taixia.switch";
             ((this->sa_id_ == SA_ID_DEHUMIDIFIER) && (this->service_id_ == SERVICE_ID_DEHUMIDTFIER_BEEPER))) {
             new_state = !new_state;
         }
+        // On Panasonic, H'1A (BOOST) is multi-valued: 0=normal, 1=boost, 2=quiet.
+        // Only value == 1 should turn the super_mode switch ON.
+        if ((this->sa_id_ == SA_ID_CLIMATE) && (this->service_id_ == SERVICE_ID_CLIMATE_BOOST)) {
+          new_state = (response[i + 2] == 1);
+        }
         goto done;
       }
     }
     return;
 done:
+    if (this->command_lock_until_ms_ != 0 &&
+        static_cast<int32_t>(millis() - this->command_lock_until_ms_) < 0) {
+      return;
+    }
     if (this->state != new_state)
       this->publish_state(new_state);
   }

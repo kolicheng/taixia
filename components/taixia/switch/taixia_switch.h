@@ -20,6 +20,7 @@ class TaiXiaSwitch : public switch_::Switch, public TaiXiaListener, public Compo
   uint8_t service_id_;
   uint8_t sa_id_;
   bool immediate_update_{true};
+  uint32_t command_lock_until_ms_{0};
 
   TaiXia *parent_;
   void handle_response(std::vector<uint8_t> &response) override;

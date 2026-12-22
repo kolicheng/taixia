@@ -16,12 +16,14 @@ class AirConditionerSelect : public select::Select, public TaiXiaListener, publi
   void set_fuzzy_mode_select(select::Select *select) { this->fuzzy_mode_select_ = select; }
   void set_display_mode_select(select::Select *select) { this->display_mode_select_ = select; }
   void set_motion_detect_select(select::Select *select) { this->motion_detect_select_ = select; }
+  void set_swing_vertical_level_select(select::Select *select) { this->swing_vertical_level_select_ = select; }
   void set_swing_horizontal_level_select(select::Select *select) { this->swing_horizontal_level_select_ = select; }
 
   void set_service_id(uint8_t service_id) { this->service_id_ = service_id; }
   void set_select_mappings(std::vector<uint8_t> mappings) { this->mappings_ = std::move(mappings); }
 
   void set_taixia_parent(TaiXia *parent) { this->parent_ = parent; }
+  void publish_value(uint8_t value);
 
  protected:
   void control(const std::string &value) override;
@@ -29,10 +31,17 @@ class AirConditionerSelect : public select::Select, public TaiXiaListener, publi
   TaiXia *parent_;
   uint8_t service_id_;
   std::vector<uint8_t> mappings_;
+  uint32_t command_lock_until_ms_{0};
+  uint8_t current_swing_vert_{0xFF};
+  uint8_t current_swing_horiz_{0xFF};
+  uint8_t current_motion_{0xFF};
+  uint8_t saved_swing_vert_{0xFF};
+  uint8_t saved_swing_horiz_{0xFF};
 
   select::Select *fuzzy_mode_select_{nullptr};
   select::Select *display_mode_select_{nullptr};
   select::Select *motion_detect_select_{nullptr};
+  select::Select *swing_vertical_level_select_{nullptr};
   select::Select *swing_horizontal_level_select_{nullptr};
 
   void handle_response(std::vector<uint8_t> &response) override;

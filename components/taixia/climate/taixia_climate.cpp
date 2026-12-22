@@ -7,6 +7,7 @@ namespace esphome {
 namespace taixia {
 
 static const char *const TAG = "taixia.climate";
+static const uint32_t CLIMATE_COMMAND_LOCK_MS = 2000;
 
 using namespace esphome::climate;
 
@@ -132,19 +133,24 @@ using namespace esphome::climate;
             switch (this->mode) {
               case CLIMATE_MODE_COOL:
                 mode = 0;
+                this->action = CLIMATE_ACTION_COOLING;
                 break;
               case CLIMATE_MODE_HEAT:
                 mode = 4;
+                this->action = CLIMATE_ACTION_HEATING;
                 break;
               case CLIMATE_MODE_DRY:
                 mode = 1;
+                this->action = CLIMATE_ACTION_DRYING;
                 break;
               case CLIMATE_MODE_FAN_ONLY:
                 mode = 2;
+                this->action = CLIMATE_ACTION_FAN;
                 break;
   //            case CLIMATE_MODE_AUTO:
               default:
                 mode = 3;
+                this->action = CLIMATE_ACTION_IDLE;
                 break;
             }
             this->parent_->power_switch(true);
@@ -371,6 +377,15 @@ using namespace esphome::climate;
     }
     this->state_published_ = true;
     this->publish_state();
+    // Hold optimistic UI state briefly so an in-flight stale 0x08 poll does not
+    // flicker the UI back. Skip the lock when a 0x70 post-ACK poll is pending
+    // so native mold-dry (DRYING) status appears immediately at ~250 ms.
+    if (this->parent_->has_pending_status_poll()) {
+      this->command_lock_until_ms_ = 0;
+    } else {
+      uint32_t until = millis() + CLIMATE_COMMAND_LOCK_MS;
+      this->command_lock_until_ms_ = (until == 0) ? 1 : until;
+    }
     ESP_LOGV(
       TAG,
       "Control is %s",
@@ -535,6 +550,11 @@ using namespace esphome::climate;
 
     if (response.size() < 7 || response[0] < 7 || response[0] > response.size() ||
         response[1] != SA_ID_ALL || response[2] != SERVICE_ID_READ_STATUS) {
+      return;
+    }
+
+    if (this->command_lock_until_ms_ != 0 &&
+        static_cast<int32_t>(millis() - this->command_lock_until_ms_) < 0) {
       return;
     }
 
@@ -714,10 +734,18 @@ using namespace esphome::climate;
           if (get_u16(response, i + 1) == 1 && has_preset(this->traits_, climate::CLIMATE_PRESET_AWAY))
             detected_preset = climate::CLIMATE_PRESET_AWAY;
           break;
-        case SERVICE_ID_CLIMATE_BOOST:
-          if (get_u16(response, i + 1) == 1 && has_preset(this->traits_, climate::CLIMATE_PRESET_BOOST))
+        case SERVICE_ID_CLIMATE_BOOST: {
+          const uint16_t boost_val = get_u16(response, i + 1);
+          if (boost_val == 1 && has_preset(this->traits_, climate::CLIMATE_PRESET_BOOST))
             detected_preset = climate::CLIMATE_PRESET_BOOST;
+          const char *boost_text = "normal";
+          if (boost_val == 1)
+            boost_text = "boost";
+          else if (boost_val == 2)
+            boost_text = "quiet";
+          this->parent_->publish_boost_mode(boost_text);
           break;
+        }
         case SERVICE_ID_CLIMATE_COMFORT:
           if (get_u16(response, i + 1) == 1 && has_preset(this->traits_, climate::CLIMATE_PRESET_COMFORT))
             detected_preset = climate::CLIMATE_PRESET_COMFORT;
