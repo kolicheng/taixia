@@ -1,3 +1,4 @@
+#include <cstring>
 #include "esphome/core/alloc_helpers.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -154,6 +155,15 @@ static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
         }
       }
       delay(1);
+    }
+
+    for (uint8_t b : ack_buf) {
+      if (this->rx_.size() < RX_BUFFER_MAX) {
+        this->rx_.push_back(b);
+      }
+    }
+    if (!ack_buf.empty()) {
+      this->rx_last_byte_ms_ = millis();
     }
 
     ESP_LOGE(TAG, "command timeout!");
@@ -656,6 +666,10 @@ static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
     uint8_t frame[255];
     const bool is_status_poll = (sa_id == SA_ID_ALL && service_id == SERVICE_ID_READ_STATUS);
 
+    if (is_status_poll && this->status_poll_pending_) {
+      return true;
+    }
+
     if (is_status_poll && this->last_async_poll_ms_ != 0 &&
         (millis() - this->last_async_poll_ms_) < STATUS_POLL_DEBOUNCE_MS) {
       return true;
@@ -681,9 +695,8 @@ static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
 
     this->write_array(frame, packet_length);
     this->flush();
-    if (sa_id == SA_ID_ALL && service_id == SERVICE_ID_READ_STATUS) {
+    if (is_status_poll) {
       this->last_async_poll_ms_ = millis();
-      this->status_poll_pending_ = false;
     }
     if (this->response_time_ != 0) {
       delayMicroseconds(this->response_time_);
