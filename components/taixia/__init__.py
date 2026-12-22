@@ -5,7 +5,8 @@ from esphome.const import CONF_ID, CONF_VERSION
 
 CODEOWNERS = ["@tsunglung"]
 
-DEPENDENCIES = ["uart", "binary_sensor", "number", "switch", "text_sensor"]
+DEPENDENCIES = ["uart"]
+AUTO_LOAD = ["binary_sensor", "button", "number", "switch", "text_sensor"]
 
 MULTI_CONF = True
 
