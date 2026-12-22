@@ -38,7 +38,6 @@ static const uint32_t STATUS_POLL_DEBOUNCE_MS = 300;
   void TaiXia::dump_config() {
     ESP_LOGCONFIG(TAG, "TaiXIA:");
     ESP_LOGCONFIG(TAG, "    SA_ID: %x", this->sa_id_);
-    ESP_LOGCONFIG(TAG, "    Panasonic IR power-off: %s", this->panasonic_ir_power_off_ ? "YES" : "NO");
   }
 
   // ---=== Calc XOR ===---

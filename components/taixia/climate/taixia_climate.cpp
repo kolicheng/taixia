@@ -67,6 +67,7 @@ using namespace esphome::climate;
     for (const auto &preset : traits.get_supported_custom_presets()) {
       ESP_LOGCONFIG(TAG, "   - %s (c)", preset);
     }
+    ESP_LOGCONFIG(TAG, "  Panasonic IR power-off: %s", this->panasonic_ir_power_off_ ? "YES" : "NO");
   }
 
   void TaiXiaClimate::setup() {
@@ -751,7 +752,8 @@ using namespace esphome::climate;
     else
       this->swing_mode = climate::CLIMATE_SWING_OFF;
 
-    if ((this->sa_id_ == SA_ID_CLIMATE) && is_panasonic_mold_drying(response)) {
+    if ((this->sa_id_ == SA_ID_CLIMATE) && this->panasonic_ir_power_off_ &&
+        is_panasonic_mold_drying(response)) {
       this->mode = CLIMATE_MODE_OFF;
       this->action = CLIMATE_ACTION_DRYING;
     }

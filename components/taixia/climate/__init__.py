@@ -23,6 +23,7 @@ DEFAULT_MIN_TEMPERATURE = 16.0
 DEFAULT_MAX_TEMPERATURE = 35.0
 DEFAULT_TEMPERATURE_STEP = 1.0
 CONF_SUPPORTED_HUMIDITY = "supported_humidity"
+CONF_PANASONIC_IR_POWER_OFF = "panasonic_ir_power_off"
 
 CODEOWNERS = ["@tsunglung"]
 
@@ -98,7 +99,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SUPPORTED_PRESETS): cv.ensure_list(
                 cv.enum(SUPPORTED_CLIMATE_PRESET_OPTIONS, upper=True)
             ),
-            cv.Optional(CONF_SUPPORTED_HUMIDITY, default=False): bool
+            cv.Optional(CONF_SUPPORTED_HUMIDITY, default=False): bool,
+            cv.Optional(CONF_PANASONIC_IR_POWER_OFF, default=True): cv.boolean
         }
     ).extend(cv.polling_component_schema("30s"))
 )
@@ -141,6 +143,10 @@ async def to_code(config):
         cg.add(var.set_supported_preset_modes(config[CONF_SUPPORTED_PRESETS]))
     if CONF_SUPPORTED_HUMIDITY in config:
         cg.add(var.set_supported_humidity(config[CONF_SUPPORTED_HUMIDITY]))
+    if CONF_PANASONIC_IR_POWER_OFF in config:
+        enabled = config[CONF_PANASONIC_IR_POWER_OFF] and (config[CONF_SA_ID] != 14)
+        cg.add(var.set_panasonic_ir_power_off(enabled))
+        cg.add(taixia.set_panasonic_ir_power_off(enabled))
 
     cg.add(taixia.register_listener(var))
     cg.add(var.set_taixia_parent(taixia))
